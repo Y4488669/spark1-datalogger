@@ -1,0 +1,47 @@
+{
+    "version": 6,
+    "configurePresets": [
+        {
+            "name": "Debug",
+            "displayName": "Debug (Ninja, -Og -g3)",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/Debug",
+            "toolchainFile": "${sourceDir}/cmake/arm-none-eabi.cmake",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug"
+            }
+        },
+        {
+            "name": "Release",
+            "displayName": "Release (Ninja, -O2)",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/Release",
+            "toolchainFile": "${sourceDir}/cmake/arm-none-eabi.cmake",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release"
+            }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "Debug",
+            "configurePreset": "Debug",
+            "targets": ["all"]
+        },
+        {
+            "name": "Release",
+            "configurePreset": "Release",
+            "targets": ["all"]
+        },
+        {
+            "name": "flash",
+            "configurePreset": "Debug",
+            "targets": ["flash"]
+        },
+        {
+            "name": "flash-ur",
+            "configurePreset": "Debug",
+            "targets": ["flash-ur"]
+        }
+    ]
+}

@@ -35,8 +35,14 @@ set(MCU_DEFINES
     USE_HAL_DRIVER         # 使用 HAL 而不是标准外设库
 )
 
-set(OPTIMIZATION -O2)
-set(DEBUG_FLAGS  -g3)
+# ------------------------------------------------------------------ 编译优化
+# 没指定 CMAKE_BUILD_TYPE 时默认 Release（-O2）
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
+endif()
+
+set(CMAKE_C_FLAGS_DEBUG   "-Og -g3")
+set(CMAKE_C_FLAGS_RELEASE "-O2 -g")
 
 # ------------------------------------------------------------------ 头文件路径
 set(INCLUDE_DIRS
@@ -107,8 +113,6 @@ add_executable(${PROJECT_NAME}
 target_include_directories(${PROJECT_NAME} PRIVATE ${INCLUDE_DIRS})
 target_compile_definitions(${PROJECT_NAME} PRIVATE ${MCU_DEFINES})
 target_compile_options(${PROJECT_NAME} PRIVATE
-    ${OPTIMIZATION}
-    ${DEBUG_FLAGS}
     -Wall
     -Wextra
     -Wno-unused-parameter
@@ -144,7 +148,39 @@ add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
     COMMENT "生成 .hex / .bin 并打印尺寸"
 )
 
-# ------------------------------------------------------------------ 烧写
+# ------------------------------------------------------------------ 对照固件（bringup）
+# 不跑 uC/OS-II 的最小点灯程序，用来区分“板级/工具链问题”和“移植层问题”。
+#   cmake --build build/Debug --target bringup_led
+add_executable(bringup_led
+    tests/bringup_led.c
+    Drivers/CMSIS/Device/Source/startup_stm32f407xx.s
+    Drivers/CMSIS/Device/Source/system_stm32f4xx.c
+    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal.c
+    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_cortex.c
+    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_rcc.c
+    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_rcc_ex.c
+    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_gpio.c
+    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_pwr.c
+    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_pwr_ex.c
+    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_flash.c
+    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_flash_ex.c
+)
+target_include_directories(bringup_led PRIVATE ${INCLUDE_DIRS})
+target_compile_definitions(bringup_led PRIVATE ${MCU_DEFINES})
+target_compile_options(bringup_led PRIVATE -Wall -Wextra -ffunction-sections -fdata-sections -fno-common)
+target_link_options(bringup_led PRIVATE
+    -T${LINKER_SCRIPT} --specs=nano.specs --specs=nosys.specs
+    -Wl,--gc-sections -Wl,-Map=bringup_led.map
+    -Wl,--print-memory-usage -Wl,--no-warn-rwx-segments)
+set_target_properties(bringup_led PROPERTIES OUTPUT_NAME "bringup_led" SUFFIX ".elf" LINK_DEPENDS ${LINKER_SCRIPT})
+add_custom_command(TARGET bringup_led POST_BUILD
+    COMMAND ${CMAKE_OBJCOPY} -O ihex   $<TARGET_FILE:bringup_led> bringup_led.hex
+    COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:bringup_led> bringup_led.bin
+    COMMAND ${CMAKE_SIZE} $<TARGET_FILE:bringup_led>
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+    COMMENT "生成 bringup_led.hex / .bin")
+
+# ------------------------------------------------------------------ 烧写 / 调试（ST-Link）
 # STM32CubeProgrammer CLI（ST-Link）
 find_program(STM32_PROGRAMMER_CLI
     NAMES STM32_Programmer_CLI
@@ -154,12 +190,43 @@ find_program(STM32_PROGRAMMER_CLI
 )
 
 if(STM32_PROGRAMMER_CLI)
+    # ── 主固件 ──
+    # 普通连接烧写（板子正常运行状态）
     add_custom_target(flash
         COMMAND ${STM32_PROGRAMMER_CLI} -c port=SWD -w $<TARGET_FILE:${PROJECT_NAME}> -v -rst
         DEPENDS ${PROJECT_NAME}
-        COMMENT "用 ST-Link 烧写（STM32_Programmer_CLI）"
+        COMMENT "用 ST-Link 烧写主固件（STM32_Programmer_CLI）"
+        VERBATIM
     )
-    message(STATUS "烧写目标 flash 可用: ${STM32_PROGRAMMER_CLI}")
+    # connect-under-reset：程序跑飞 / 进了低功耗 / SWD 连不上时用这个
+    add_custom_target(flash-ur
+        COMMAND ${STM32_PROGRAMMER_CLI} -c port=SWD mode=UR -w $<TARGET_FILE:${PROJECT_NAME}> -v -rst
+        DEPENDS ${PROJECT_NAME}
+        COMMENT "用 ST-Link 在复位状态下烧写（connect under reset）"
+        VERBATIM
+    )
+
+    # ── 对照固件 ──
+    add_custom_target(flash-bringup
+        COMMAND ${STM32_PROGRAMMER_CLI} -c port=SWD -w $<TARGET_FILE:bringup_led> -v -rst
+        DEPENDS bringup_led
+        COMMENT "烧写对照固件 bringup_led（纯 HAL 点灯，验证板子）"
+        VERBATIM
+    )
+    add_custom_target(flash-bringup-ur
+        COMMAND ${STM32_PROGRAMMER_CLI} -c port=SWD mode=UR -w $<TARGET_FILE:bringup_led> -v -rst
+        DEPENDS bringup_led
+        COMMENT "复位状态下烧写对照固件 bringup_led"
+        VERBATIM
+    )
+
+    # 只读芯片信息，用来确认 SWD 通不通
+    add_custom_target(probe
+        COMMAND ${STM32_PROGRAMMER_CLI} -c port=SWD
+        COMMENT "读取目标芯片信息"
+        VERBATIM
+    )
+    message(STATUS "烧写目标 flash / flash-ur / flash-bringup / probe 可用: ${STM32_PROGRAMMER_CLI}")
 else()
     message(STATUS "未找到 STM32_Programmer_CLI，flash 目标不可用（可直接烧 .hex/.bin）")
 endif()
