@@ -1,0 +1,26 @@
+# 编译产物 / 构建目录
+build/
+Listing/
+Output/
+*.o
+*.d
+*.crf
+*.lst
+*.axf
+*.dep
+*.map
+*.hex
+*.bin
+*.elf
+# Keil / JLink 用户配置
+*.uvgui*
+*.uvopt.bak
+*_uvopt.bak
+*_uvproj.bak
+JLinkLog.txt
+JLinkSettings.ini
+# 编辑器
+.vscode/
+.idea/
+*~
+.DS_Store
