@@ -1,13 +1,21 @@
-#ifndef  __INCLUDES_H__
-#define  __INCLUDES_H__
+/**
+  ******************************************************************************
+  * @file    includes.h
+  * @brief   å…¬å…±å¤´æ–‡ä»¶æ±‡æ€»
+  ******************************************************************************
+  */
 
-#include "stm32f10x.h"
-#include "stm32f10x_rcc.h"
+#ifndef __INCLUDES_H__
+#define __INCLUDES_H__
 
-#include  "ucos_ii.h"  		//uC/OS-IIÏµÍ³º¯ÊıÍ·ÎÄ¼ş
+#include "stm32f4xx_hal.h"
 
-#include  	"BSP.h"			//Óë¿ª·¢°åÏà¹ØµÄº¯Êı
-#include 	"app.h"			//ÓÃ»§ÈÎÎñº¯Êı
-#include 	"led.h"			//LEDÇı¶¯º¯Êı
+#include "ucos_ii.h"        /* uC/OS-II ç³»ç»Ÿå‡½æ•°å¤´æ–‡ä»¶      */
+#include "app_cfg.h"        /* ä»»åŠ¡ä¼˜å…ˆçº§ / æ ˆå¤§å°é…ç½®      */
 
-#endif //__INCLUDES_H__
+#include "bsp.h"            /* ä¸å¼€å‘æ¿ç›¸å…³çš„å‡½æ•°           */
+#include "clock.h"          /* ç³»ç»Ÿæ—¶é’Ÿé…ç½®                 */
+#include "app.h"            /* ç”¨æˆ·ä»»åŠ¡å‡½æ•°                 */
+#include "led.h"            /* LED é©±åŠ¨å‡½æ•°                 */
+
+#endif /* __INCLUDES_H__ */

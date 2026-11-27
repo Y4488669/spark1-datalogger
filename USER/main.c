@@ -1,26 +1,34 @@
-/******************** (C) COPYRIGHT 2012 WildFire Team **************************
- * ÎÄ¼şÃû  £ºmain.c
- * ÃèÊö    £ºLEDÁ÷Ë®µÆ£¬ÆµÂÊ¿Éµ÷¡­¡­         
- * ÊµÑéÆ½Ì¨£ºÒ°»ğSTM32¿ª·¢°å
- * ¿â°æ±¾  £ºST3.0.0
- *
- * ×÷Õß    £ºwildfire team 
- * ÂÛÌ³    £ºhttp://www.amobbs.com/forum-1008-1.html
- * ÌÔ±¦    £ºhttp://firestm32.taobao.com
-**********************************************************************************/	
+/**
+  ******************************************************************************
+  * @file    main.c
+  * @brief   uC/OS-II + LED é—ªçƒï¼ˆå•ä»»åŠ¡ï¼‰
+  *
+  *          å¹³å°ï¼šæ˜Ÿç«ä¸€å· STM32F407ZGTxï¼ˆCortex-M4 @ 168MHzï¼‰
+  *          åŸå¹³å°ï¼šé‡ç« STM32F103ï¼ˆCortex-M3 @ 72MHzï¼‰
+  *
+  *          ç§»æ¤è¦ç‚¹ï¼š
+  *            - å•ç‰‡æœº F103 -> F407ï¼Œæ ‡å‡†å¤–è®¾åº“(SPL) -> HAL
+  *            - uC/OS-II å†…æ ¸ä¸ç”¨æ”¹ï¼Œç§»æ¤å±‚ os_cpu_a.asm æ¢æˆ GCC ç‰ˆ os_cpu_a.S
+  *            - èŠ‚æ‹æºä»æ˜¯ SysTickï¼Œ1ms ä¸€ä¸ª tick
+  ******************************************************************************
+  */
+
 #include "includes.h"
 
-static OS_STK startup_task_stk[STARTUP_TASK_STK_SIZE];		  //¶¨ÒåÕ»
-  
+static OS_STK startup_task_stk[STARTUP_TASK_STK_SIZE];   /* LED ä»»åŠ¡æ ˆ */
+
 int main(void)
 {
-  	BSP_Init();
-	OSInit();
-	OSTaskCreate(Task_LED,(void *)0,
-	   &startup_task_stk[STARTUP_TASK_STK_SIZE-1], STARTUP_TASK_PRIO);
+    BSP_Init();                 /* æ—¶é’Ÿ / SysTick / LED ç«¯å£ */
 
-	OSStart();
+    OSInit();                   /* uC/OS-II åˆå§‹åŒ– */
+
+    OSTaskCreate(Task_LED,
+                 (void *)0,
+                 &startup_task_stk[STARTUP_TASK_STK_SIZE - 1],
+                 STARTUP_TASK_PRIO);
+
+    OSStart();                  /* å¯åŠ¨å¤šä»»åŠ¡è°ƒåº¦ï¼Œæ°¸ä¸è¿”å› */
+
     return 0;
- }
-
-/******************* (C) COPYRIGHT 2012 WildFire Team *****END OF FILE************/
+}

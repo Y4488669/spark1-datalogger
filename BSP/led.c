@@ -1,38 +1,29 @@
-/******************** (C) COPYRIGHT 2012 WildFire Team ***************************
- * ÎÄ¼şÃû  £ºled.c
- * ÃèÊö    £ºled Ó¦ÓÃº¯Êı¿â         
- * ÊµÑéÆ½Ì¨£ºÒ°»ğSTM32¿ª·¢°å
- * Ó²¼şÁ¬½Ó£º-----------------
- *          |   PC3 - LED1     |
- *          |   PC4 - LED2     |
- *          |   PC5 - LED3     |
- *           ----------------- 
- * ¿â°æ±¾  £ºST3.0.0
- * ×÷Õß    £ºwildfire team 
- * ÂÛÌ³    £ºhttp://www.amobbs.com/forum-1008-1.html
- * ÌÔ±¦    £ºhttp://firestm32.taobao.com
-**********************************************************************************/
+/**
+  ******************************************************************************
+  * @file    led.c
+  * @brief   æ˜Ÿç«ä¸€å·æ¿è½½ RGB LED é©±åŠ¨ï¼ˆPF12 çº¢ / PF11 è“ï¼Œå…±é˜³ä½ç”µå¹³ç‚¹äº®ï¼‰
+  ******************************************************************************
+  */
 
 #include "led.h"
 
-/*
- * º¯ÊıÃû£ºLED_GPIO_Config
- * ÃèÊö  £ºÅäÖÃLEDÓÃµ½µÄI/O¿Ú
- * ÊäÈë  £ºÎŞ
- * Êä³ö  £ºÎŞ
- */
+/**
+  * @brief  åˆå§‹åŒ– LED ç”¨åˆ°çš„ GPIOï¼šPF11 / PF12 æ¨æŒ½è¾“å‡ºï¼Œé»˜è®¤è¾“å‡ºé«˜ç”µå¹³ï¼ˆå…¨ç­ï¼‰
+  */
 void LED_GPIO_Config(void)
 {
-	GPIO_InitTypeDef GPIO_InitStructure;
-	RCC_APB2PeriphClockCmd( RCC_APB2Periph_GPIOC, ENABLE);
+    GPIO_InitTypeDef GPIO_InitStruct = {0};
 
-  GPIO_InitStructure.GPIO_Pin = GPIO_Pin_3 | GPIO_Pin_4 | GPIO_Pin_5;	
-  GPIO_InitStructure.GPIO_Mode = GPIO_Mode_Out_PP;       
-  GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
-  GPIO_Init(GPIOC, &GPIO_InitStructure);
+    __HAL_RCC_GPIOF_CLK_ENABLE();
 
-	GPIO_SetBits(GPIOC, GPIO_Pin_3 | GPIO_Pin_4 | GPIO_Pin_5);	 // turn off all led
+    /* å…ˆå†™é«˜ç”µå¹³ï¼ˆç†„ç­å…±é˜³ LEDï¼‰ï¼Œé¿å…åˆå§‹åŒ–ç¬é—´é—ªä¸€ä¸‹ */
+    HAL_GPIO_WritePin(LED_GPIO_PORT, LED_R_PIN | LED_B_PIN, GPIO_PIN_SET);
+
+    GPIO_InitStruct.Pin   = LED_R_PIN | LED_B_PIN;
+    GPIO_InitStruct.Mode  = GPIO_MODE_OUTPUT_PP;
+    GPIO_InitStruct.Pull  = GPIO_NOPULL;
+    GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+    HAL_GPIO_Init(LED_GPIO_PORT, &GPIO_InitStruct);
+
+    HAL_GPIO_WritePin(LED_GPIO_PORT, LED_R_PIN | LED_B_PIN, GPIO_PIN_SET);  /* å…¨ç­ */
 }
-
-
-/******************* (C) COPYRIGHT 2012 WildFire Team *****END OF FILE************/
