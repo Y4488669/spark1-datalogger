@@ -22,6 +22,7 @@ void BSP_Init(void)
     SystemClock_Config();    /* HSE 8MHz -> SYSCLK 168MHz，AHB 168M / APB1 42M / APB2 84M */
     SysTick_init();          /* 用 SysTick 给 uC/OS-II 提供 OS_TICKS_PER_SEC 节拍 */
     LED_GPIO_Config();       /* LED 端口初始化（PF11 / PF12） */
+    KEY_GPIO_Config();       /* 按键端口初始化（PC0 / PC1 / PC4 / PC5，输入上拉） */
 }
 
 /**

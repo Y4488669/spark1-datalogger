@@ -1,32 +1,42 @@
 /**
   ******************************************************************************
   * @file    main.c
-  * @brief   uC/OS-II + LED 闪烁（单任务）
+  * @brief   uC/OS-II 双任务：LED 效果 + 按键控制
   *
   *          平台：星火一号 STM32F407ZGTx（Cortex-M4 @ 168MHz）
   *          原平台：野火 STM32F103（Cortex-M3 @ 72MHz）
   *
-  *          移植要点：
-  *            - 单片机 F103 -> F407，标准外设库(SPL) -> HAL
-  *            - uC/OS-II 内核不用改，移植层 os_cpu_a.asm 换成 GCC 版 os_cpu_a.S
-  *            - 节拍源仍是 SysTick，1ms 一个 tick
+  *          启动流程：
+  *            BSP_Init()            时钟 168MHz / SysTick 1ms / LED / 按键 GPIO
+  *            OSInit()              uC/OS-II 初始化（先建好事件控制块空闲链）
+  *            App_Init()            创建互斥量（依赖 OSInit 已建好 OSEventFreeList）
+  *            OSTaskCreate x2       建 LED 任务、按键任务
+  *            OSStart()             启动调度，永不返回
   ******************************************************************************
   */
 
 #include "includes.h"
 
-static OS_STK startup_task_stk[STARTUP_TASK_STK_SIZE];   /* LED 任务栈 */
+static OS_STK led_task_stk[LED_TASK_STK_SIZE];
+static OS_STK key_task_stk[KEY_TASK_STK_SIZE];
 
 int main(void)
 {
-    BSP_Init();                 /* 时钟 / SysTick / LED 端口 */
+    BSP_Init();                 /* 时钟 / SysTick / LED 端口 / 按键端口 */
 
     OSInit();                   /* uC/OS-II 初始化 */
 
+    App_Init();                 /* 创建互斥量：必须在 OSInit() 之后（要用它建的事件空闲链） */
+
     OSTaskCreate(Task_LED,
                  (void *)0,
-                 &startup_task_stk[STARTUP_TASK_STK_SIZE - 1],
-                 STARTUP_TASK_PRIO);
+                 &led_task_stk[LED_TASK_STK_SIZE - 1],
+                 LED_TASK_PRIO);
+
+    OSTaskCreate(Task_KEY,
+                 (void *)0,
+                 &key_task_stk[KEY_TASK_STK_SIZE - 1],
+                 KEY_TASK_PRIO);
 
     OSStart();                  /* 启动多任务调度，永不返回 */
 

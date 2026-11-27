@@ -9,6 +9,8 @@
 #define _APP_H_
 
 /**************** 用户任务函数 *******************/
-void Task_LED(void *p_arg);
+void App_Init(void);            /* 创建任务间共享资源（互斥量），在建任务前调用 */
+void Task_LED(void *p_arg);     /* LED 效果任务：按当前模式/速度输出 */
+void Task_KEY(void *p_arg);     /* 按键任务：扫描按键并修改控制参数 */
 
 #endif /* _APP_H_ */

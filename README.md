@@ -3,7 +3,7 @@
 把野火 **STM32F103（Cortex-M3）** 的 uC/OS-II 单任务 LED 例程，移植到
 **星火一号 STM32F407ZGTx（Cortex-M4）** 上，构建系统改用 **CMake + Ninja + arm-none-eabi-gcc**。
 
-LED 效果：红(PF12) → 蓝(PF11) → 红蓝同亮 → 全灭，各 500ms，循环。
+LED 效果由 4 个板载按键控制（见第 7 节）。默认：红(PF12) → 蓝(PF11) → 红蓝同亮 → 全灭，各 500ms，循环。
 
 ---
 
@@ -17,6 +17,7 @@ LED 效果：红(PF12) → 蓝(PF11) → 红蓝同亮 → 全灭，各 500ms，�
 | Flash | 1024 KB @ `0x08000000` |
 | SRAM | 128 KB @ `0x20000000`（另有 64KB CCM @ `0x10000000`，本工程未用）|
 | RGB LED | 共阳，**低电平点亮**：PF12 = 红，PF11 = 蓝（见《星火1号用户手册》2.1 节）|
+| 按键 | **低电平有效**（一端 GND，另一端 10K 上拉）：PC0=KEY0(LEFT)、PC1=KEY1(DOWN)、PC4=KEY2(RIGHT)、PC5=WK_UP(UP) |
 | 调试口 | 板载 ST-Link（SWD）|
 
 > 参考：`SDK/sdk-bsp-stm32f407-spark/projects/02_basic_led_blink`、
@@ -136,7 +137,7 @@ STM32_Programmer_CLI -c port=SWD -w build/Debug/spark1_ucos_ii_led.hex -v -rst
 另外实测：不碰调试器睡 5 秒，`OSTime` 走了 5036 ticks → **实测节拍 ≈ 1007Hz**，
 证明 `OSTimeDlyHMSM(0,0,0,500)` 是真实的 500ms。
 
-## 6. 踩过的坑（ST-Link / 调试相关）
+## 6. 踩过的坑（ST-Link 调试 + uC/OS-II API）
 
 1. **`STM32_Programmer_CLI -c port=SWD` 默认会先复位再 halt。**
    用它读变量会读到「刚复位、`.bss` 还没清」的**上次运行残留 RAM**，看起来像程序在跑、
@@ -146,13 +147,69 @@ STM32_Programmer_CLI -c port=SWD -w build/Debug/spark1_ucos_ii_led.hex -v -rst
    `Error: Unable to get core ID` / `DEV_UNKNOWN_MCU_TARGET`（DP IDCODE 都读不出来）。
    软件层手段（`mode=UR`、降频、USB 层 ioctl reset）都无效，**拔插 ST-Link 的 USB 即可恢复**。
    这不是固件的问题，固件本身没有碰 SWD 引脚、也没进低功耗。
-3. **`ST-LINK_gdbserver` 7.14 在这块板子的老 ST-Link 固件（V2J45M30）上报
+3. **`OSMutexCreate()` 必须在 `OSInit()` 之后**：它从 `OSEventFreeList` 取 ECB，
+   而这条空闲链是 `OSInit()` 建的。顺序写反（先建互斥量）会返回 `OS_ERR_PEVENT_NULL`，
+   程序在建任务之前就卡死，OS 永远不会启动（现象：`OSRunning=0`、LED 全灭）。
+4. **互斥量的 PIP 必须比所有用它的任务优先级都高（数值更小）**（本工程 `CTRL_MUTEX_PRIO=3`，
+   任务用 4/5）。否则 `OSMutexPend()` 里 `if (OSTCBCur->OSTCBPrio <= pip)` 成立，
+   **它会先把锁交出去、却返回 `OS_ERR_PIP_LOWER`**；调用者若只判断 `err == OS_ERR_NONE`
+   就不会 `Post`，锁永久泄漏 → 任务下一轮自己把自己堵死。
+   实测症状：任务 TCB 的 `OSTCBStat = 0x10`(OS_STAT_MUTEX)，而互斥量 `OSEventPtr`
+   指向它自己的 TCB（`OSEventCnt = pip<<8 | 自己优先级`）。`app.c` 里有编译期检查 + 兜底 Post。
+5. **`ST-LINK_gdbserver` 7.14 在这块板子的老 ST-Link 固件（V2J45M30）上报
    `Target unknown MCU target`**，连不上；但 `STM32_Programmer_CLI` 正常。
    所以本工程的自检/烧写用 CLI，不依赖 GDB Server。想用 GDB 调试可先升级 ST-Link 固件。
+6. **ARM EABI 默认 `-fshort-enums`**，共享结构体里的 `enum` 只占 1 字节。
+   用调试器解析 `struct { enum mode; uint16_t delay; uint8_t paused; }` 时
+   偏移是 0 / 2 / 4，不是 0 / 4 / 6。
 
 ---
 
-## 7. 相对原例程（F103 + Keil）改了什么
+---
+
+## 7. 按键控制（两个任务 + 互斥量）
+
+| 按键 | 引脚 | 功能 |
+|---|---|---|
+| KEY0 (LEFT)  | PC0 | **切换 LED 模式**：0 流水(默认) → 1 红闪 → 2 蓝闪 → 3 红蓝交替 → 4 SOS 摩尔斯码 |
+| KEY1 (DOWN)  | PC1 | **加快**：`delay_ms` -100（最小 100ms）|
+| KEY2 (RIGHT) | PC4 | **变慢**：`delay_ms` +100（最大 1000ms）|
+| WK_UP (UP)   | PC5 | **暂停 / 继续**（暂停时两灯全灭）|
+
+任务划分：
+
+```
+Task_KEY  (prio 5)  每 10ms 扫一次按键 → 消抖(20ms) → 改共享控制块 s_ctrl
+Task_LED  (prio 4)  读 s_ctrl 快照 → 按模式输出 LED → OSTimeDly(delay_ms)
+        两者通过互斥量 s_ctrl_mutex 互斥访问 s_ctrl
+stat 任务 (prio 62) 算 CPU 占用率
+idle 任务 (prio 63) OSIdleCtr++
+```
+
+实现要点：
+
+- **按键驱动是非阻塞的**：`KEY_Scan()` 自己不延时，由 KEY 任务按固定周期调用，
+  消抖靠计数（连续 2 次一致才认），所以 KEY 任务能正常 `OSTimeDly` 让出 CPU。
+- **只在按下沿产生事件**，长按不会连续触发。
+- **共享数据用 OSMutex 保护**，LED 任务采用「快照读」：一次性拷出整块再释放锁，
+  持锁时间极短，不影响按键响应。
+- LED 任务在暂停时用 50ms 短延时轮询，保证能及时恢复。
+
+实机验证（按键 + 读控制块 `s_ctrl`）：
+
+```
+时间  KEY0 KEY1 KEY2 UP    mode delay  paused      ← 1=松开 0=按下
+11s   1    1    1    1      0    500   0
+12s   1    0    1    1      1    400   0     ← 按 KEY0 切模式，按 KEY1 加快
+13s   1    1    1    1      1    600   0     ← 按 KEY2 变慢
+15s   1    1    1    1      1    600   1     ← 按 WK_UP 暂停
+17s   1    1    1    1      2    500   0     ← 按 KEY0 切模式（自动退出暂停）
+19s   1    1    1    1      2    500   0     ← 再按 WK_UP 继续
+```
+
+---
+
+## 8. 相对原例程（F103 + Keil）改了什么
 
 | 项目 | 原来（F103） | 现在（F407） |
 |---|---|---|
@@ -186,7 +243,7 @@ uC/OS-II 内核（`uCOS-II/Source/`）**一行没改**，只换了移植层和�
 
 ---
 
-## 8. 常见二次开发
+## 9. 常见二次开发
 
 - **加任务**：在 `APP/` 里写 `void Task_XXX(void *p_arg)`（`while(1)` + 必须调用 `OSTimeDly`/等信号量），
   在 `app_cfg.h` 加优先级和栈大小宏，在 `main.c` 里 `OSTaskCreate()`。
@@ -201,7 +258,7 @@ uC/OS-II 内核（`uCOS-II/Source/`）**一行没改**，只换了移植层和�
 
 ---
 
-## 9. 许可
+## 10. 许可
 
 - uC/OS-II 内核：Micrium（原例程自带，仅学习使用）
 - ST HAL / CMSIS：BSD-3-Clause（STMicroelectronics）

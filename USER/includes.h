@@ -17,5 +17,6 @@
 #include "clock.h"          /* 系统时钟配置                 */
 #include "app.h"            /* 用户任务函数                 */
 #include "led.h"            /* LED 驱动函数                 */
+#include "key.h"            /* 按键驱动                     */
 
 #endif /* __INCLUDES_H__ */

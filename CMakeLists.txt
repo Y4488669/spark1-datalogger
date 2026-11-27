@@ -64,6 +64,7 @@ set(APP_SOURCES
     BSP/bsp.c
     BSP/clock.c
     BSP/led.c
+    BSP/key.c
     APP/app.c
 )
 

@@ -40,9 +40,13 @@ rd() {
 }
 # 一次读 4 字节并返回十进制
 rd32() {
-    local v
-    v=$(rd "$1" 4 | awk '{print $1}')
-    [ -n "$v" ] && echo $((0x$v)) || echo ""
+    local v i
+    for i in 1 2 3; do
+        v=$(rd "$1" 4 | awk '{print $1}')
+        [ -n "$v" ] && { echo $((0x$v)); return; }
+        sleep 0.2
+    done
+    echo ""
 }
 sym() { "$NM" "$ELF" 2>/dev/null | awk -v s="$1" '$3==s {print $1; exit}'; }
 
@@ -84,6 +88,13 @@ load=$(rd32 0xE000E014)
 printf "  %-34s %s  (168MHz/1000 = 167999)\n" "SysTick->LOAD" "$load"
 chk "SysTick 节拍 = 1kHz" "$( [ "$load" = "167999" ] && echo 1kHz || echo "reload=$load" )" "1kHz"
 
+t1=$(rd32 0x$(sym OSTime)); sleep 1; t2=$(rd32 0x$(sym OSTime))
+if [ -n "$t1" ] && [ -n "$t2" ]; then
+    printf "  %-34s %s -> %s  (1s 内 %s ticks)\n" "OSTime" "$t1" "$t2" "$(( t2 - t1 ))"
+    chk "实测节拍 ≈ 1kHz (800..1200)" \
+        "$( d=$(( t2 - t1 )); [ "$d" -ge 800 ] && [ "$d" -le 1200 ] && echo yes || echo no )" "yes"
+fi
+
 # ---------------------------------------------------------------- GPIO
 echo
 echo "--- LED GPIO (PF11 蓝 / PF12 红，共阳低电平点亮) ---"
@@ -95,6 +106,21 @@ moder=$(rd32 0x40021400)
 m11=$(( (moder >> 22) & 3 )); m12=$(( (moder >> 24) & 3 ))
 chk "PF11/PF12 均为输出模式" "$m11/$m12" "1/1"
 
+echo
+echo "--- 按键 GPIO (PC0=KEY0/LEFT, PC1=KEY1/DOWN, PC4=KEY2/RIGHT, PC5=WK_UP，低电平有效) ---"
+chk "GPIOC 时钟已使能" "$(( (en >> 2) & 1 ))" "1"
+pmoder=$(rd32 0x40020800)
+pm0=$(( (pmoder >> (0*2)) & 3 )); pm1=$(( (pmoder >> (1*2)) & 3 ))
+pm4=$(( (pmoder >> (4*2)) & 3 )); pm5=$(( (pmoder >> (5*2)) & 3 ))
+chk "PC0/PC1/PC4/PC5 均为输入" "$pm0$pm1$pm4$pm5" "0000"
+pupd=$(rd32 0x4002080C)
+pu0=$(( (pupd >> (0*2)) & 3 )); pu1=$(( (pupd >> (1*2)) & 3 ))
+pu4=$(( (pupd >> (4*2)) & 3 )); pu5=$(( (pupd >> (5*2)) & 3 ))
+chk "PC0/PC1/PC4/PC5 内部上拉" "$pu0$pu1$pu4$pu5" "1111"
+idr=$(rd32 0x40020810)
+printf "  %-34s PC0(KEY0)=%d PC1(KEY1)=%d PC4(KEY2)=%d PC5(WK_UP)=%d  (1=松开 0=按下)\n" \
+    "GPIO->IDR" "$(( (idr>>0)&1 ))" "$(( (idr>>1)&1 ))" "$(( (idr>>4)&1 ))" "$(( (idr>>5)&1 ))"
+
 # ---------------------------------------------------------------- uC/OS-II
 echo
 echo "--- uC/OS-II 内核状态 ---"
@@ -105,11 +131,19 @@ taskctr=$(( taskctr & 0xFF ))
 running=$(rd32 $(printf '0x%x' $(( 0x$base + 5 ))))
 running=$(( running & 0xFF ))
 chk "OSRunning" "$running" "1"
-chk "OSTaskCtr (idle+stat+LED)" "$taskctr" "3"
+chk "OSTaskCtr (idle+stat+LED+KEY)" "$taskctr" "4"
 
-idle1=$(rd32 "0x$base")
-idle2=$(rd32 "0x$base")
-chk "空闲任务在跑 (OSIdleCtr 递增)" "$( [ -n "$idle2" ] && [ "$idle2" -gt "$idle1" ] && echo yes || echo no )" "yes"
+# 注意：OSStatTask 每秒会把 OSIdleCtr 清零（OSIdleCtrRun = OSIdleCtr; OSIdleCtr = 0;），
+# 所以不能比较两次大小，只能看它在变化（证明空闲任务在跑）
+idle_vals=""
+for _i in 1 2 3 4 5 6; do
+    v=$(rd32 "0x$base")
+    [ -n "$v" ] && idle_vals="$idle_vals $v"
+    sleep 0.15
+done
+idle_uniq=$(echo $idle_vals | tr ' ' '\n' | sort -u | grep -c . )
+chk "空闲任务在跑 (OSIdleCtr 变化中)" "$( [ "${idle_uniq:-0}" -ge 2 ] && echo yes || echo no )" "yes"
+printf "  %-34s %s\n" "OSIdleCtr 采样" "$idle_vals"
 
 statrdy=$(rd32 $(printf '0x%x' $(( 0x$(sym OSStatRdy) ))))
 chk "OSStatRdy (OSStatInit 已完成)" "$statrdy" "1"
@@ -126,16 +160,35 @@ if [ -n "$tcb" ]; then
 fi
 
 # ---------------------------------------------------------------- LED
+# 共享控制块 s_ctrl { led_mode_t mode; uint16_t delay_ms; uint8_t paused; }
+sc=$(sym s_ctrl)
+if [ -n "$sc" ]; then
+    w=$(rd "0x$sc" 8 | awk '{print $1, $2}')
+    w0=$(echo "$w" | awk '{print $1}'); w1=$(echo "$w" | awk '{print $2}')
+    # 注意：ARM EABI 默认 -fshort-enums，led_mode_t 只占 1 字节，
+    # 所以内存布局是 { u8 mode; u8 pad; u16 delay_ms; u8 paused; }
+    mode=$((   0x$w0         & 0xFF ))
+    dly=$((   (0x$w0 >> 16)  & 0xFFFF ))
+    paused=$(( 0x$w1         & 0xFF ))
+    echo
+    echo "--- 共享控制块 s_ctrl（按键修改的就是它）---"
+    printf "  %-34s %s  (0=TRIO 1=红闪 2=蓝闪 3=交替 4=SOS)\n" "mode" "$mode"
+    printf "  %-34s %s ms\n" "delay_ms" "$dly"
+    printf "  %-34s %s\n" "paused (1=暂停)" "$paused"
+    chk "delay_ms 在 100..1000 之间" "$( [ "$dly" -ge 100 ] && [ "$dly" -le 1000 ] && echo yes || echo no )" "yes"
+fi
+
 echo
-echo "--- LED 实际输出（ODR，连采 12 次约 4 秒）---"
+echo "--- LED 实际输出（ODR，采 8 次，每次间隔 0.7s）---"
 declare -A seen
-for i in $(seq 1 12); do
+for i in $(seq 1 8); do
     odr=$(rd32 0x40021414)
-    [ -z "$odr" ] && continue
+    [ -z "$odr" ] && { sleep 0.7; continue; }
     r=$(( (odr >> 12) & 1 )); b=$(( (odr >> 11) & 1 ))
     printf "    ODR=0x%08x  红=%s 蓝=%s\n" "$odr" \
         "$( [ $r -eq 0 ] && echo 亮 || echo 灭 )" "$( [ $b -eq 0 ] && echo 亮 || echo 灭 )"
     seen["$r$b"]=1
+    sleep 0.7
 done
 n=${#seen[@]}
 chk "采集到 $n 种 LED 状态 (>=2 说明在闪)" "$( [ "$n" -ge 2 ] && echo yes || echo no )" "yes"
