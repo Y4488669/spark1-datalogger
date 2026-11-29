@@ -10,6 +10,22 @@
 #
 # 用法： ./tools/verify.sh [build/Debug/spark1_ucos_ii_led.elf]
 #
+# 覆盖的验收条目（docs/requirements/uos-led-demo.md）：
+#   UOS-01.1  OSRunning = 1，OSTaskCtr = 4
+#   UOS-01.2  OSRdyTbl 能观察到"只有空闲任务就绪"
+#   UOS-01.3  OSIdleCtr 在变化
+#   UOS-01.4  OSStatRdy = 1，能读出 OSCPUUsage
+#   UOS-02.1  RCC->CFGR 的 SW/SWS = 2，SystemCoreClock ≈ 168MHz
+#   UOS-02.2  SysTick->LOAD = 167999
+#   UOS-02.3  1 秒内 OSTime 增量在 800..1200
+#   UOS-03.1  GPIOF 时钟使能，PF11/PF12 为输出
+#   UOS-03.2  GPIOF->ODR 观察到多种 LED 状态
+#   UOS-04.4  GPIOC 时钟使能，PC0/PC1/PC4/PC5 为输入且内部上拉
+#   UOS-05.1  build/Debug 下 .elf/.hex/.bin 三件套存在
+#   UOS-05.3 UOS-07.1 UOS-07.2  输出逐项含实际值与期望值，读数用 HotPlug 不复位
+#
+# 按键的实际效果（UOS-04.1 ~ UOS-04.3）需要人工按下按键，脚本只打印 s_ctrl 供核对。
+#
 
 set -u
 
@@ -32,6 +48,18 @@ fi
 [ -x "$CLI" ] || { echo "找不到 STM32_Programmer_CLI，请设置 STM32_PROGRAMMER_CLI"; exit 1; }
 [ -x "$NM"  ] || { echo "找不到 arm-none-eabi-nm，请设置 ARM_NM"; exit 1; }
 [ -f "$ELF" ] || { echo "找不到 ELF: $ELF（先编译）"; exit 1; }
+
+# UOS-05.1 构建产物存在（.elf / .hex / .bin 三件套）
+artifacts_fail=0
+for ext in elf hex bin; do
+    f="${ELF%.elf}.$ext"
+    if [ -f "$f" ]; then
+        printf "  [ OK ] %-34s %s\n" "构建产物 $ext" "$(basename "$f")"
+    else
+        printf "  [FAIL] %-34s %s\n" "构建产物 $ext" "缺少 $f"
+        artifacts_fail=$((artifacts_fail + 1))
+    fi
+done
 
 # 读 32 位内存（HotPlug，不复位）
 rd() {
@@ -145,6 +173,18 @@ idle_uniq=$(echo $idle_vals | tr ' ' '\n' | sort -u | grep -c . )
 chk "空闲任务在跑 (OSIdleCtr 变化中)" "$( [ "${idle_uniq:-0}" -ge 2 ] && echo yes || echo no )" "yes"
 printf "  %-34s %s\n" "OSIdleCtr 采样" "$idle_vals"
 
+# 用户任务都在 OSTimeDly 里时，就绪表只剩空闲任务（优先级 63 → OSRdyTbl[7] 的最高位）
+idle_only=no
+for _i in 1 2 3 4 5; do
+    tbl=$(rd32 $(printf '0x%x' $(( 0x$(sym OSRdyTbl) ))))
+    if [ -n "$tbl" ] && [ "$tbl" = "0" ]; then
+        hi=$(rd "0x$(printf '%x' $(( 0x$(sym OSRdyTbl) + 4 )))" 4 | awk '{print $1}')
+        [ "$hi" = "80000000" ] && { idle_only=yes; break; }
+    fi
+    sleep 0.1
+done
+chk "观察到只有空闲任务就绪 (OSPrio=63)" "$idle_only" "yes"
+
 statrdy=$(rd32 $(printf '0x%x' $(( 0x$(sym OSStatRdy) ))))
 chk "OSStatRdy (OSStatInit 已完成)" "$statrdy" "1"
 cpu=$(rd32 $(printf '0x%x' $(( 0x$(sym OSCPUUsage) ))))
@@ -194,6 +234,7 @@ n=${#seen[@]}
 chk "采集到 $n 种 LED 状态 (>=2 说明在闪)" "$( [ "$n" -ge 2 ] && echo yes || echo no )" "yes"
 
 echo
+fail=$((fail + artifacts_fail))
 if [ "$fail" -eq 0 ]; then
     echo "==> 全部通过：uC/OS-II 在 STM32F407 上正常运行 ✅"
 else

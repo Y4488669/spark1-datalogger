@@ -1,0 +1,105 @@
+# 排障手册
+
+范围：本工程在星火一号上运行时遇到的症状与处理办法。状态：当前有效。
+核对：agent:pi，2026-11-29。复核期限：2027-05-29。
+
+每条按症状、判断依据、处理办法写。结论都来自本工程的实测，换板子或换工具版本后要重新核对。
+
+## 调试器报 `Unable to get core ID`
+
+**症状。** `STM32_Programmer_CLI -c port=SWD` 或 ST-LINK_gdbserver 报
+`Error: Unable to get core ID` 或 `DEV_UNKNOWN_MCU_TARGET`，但 `Voltage` 仍能读到 3.2V 左右。
+
+**判断。** 电压能读到说明 ST-Link 本体、供电与接线正常；`core ID` 读不出来说明
+SWD 的 DP 层没有应答，属于链路状态问题，不是固件跑飞。程序跑飞时调试器通常仍能 halt 住核。
+
+**处理。** 把 ST-Link 的 USB 拔掉再插上，然后重试。软件层手段都无效，不必试：
+`mode=UR`（connect under reset）、降低 SWD 频率、对 USB 设备做 ioctl 复位都在本机试过且无效。
+连续快速地 connect/disconnect 容易触发这个状态，脚本里读一次就断开比反复重连稳定。
+
+## 读到的变量像上次运行的残留
+
+**症状。** 用调试器读 `OSRunning` 是 1、`OSTaskCtr` 有值，但同时 `VTOR` 是 0、
+`RCC->CFGR` 是 0（还在 HSI 16MHz）、`GPIOF->MODER` 全 0。看起来 OS 在跑，但时钟和外设都没配。
+
+**判断。** `STM32_Programmer_CLI -c port=SWD` 默认**先复位再 halt**。
+复位后 `.bss` 还没清零，读到的是上一次运行的 RAM 残留；`VTOR` 和 `RCC` 是复位默认值。
+两者对不上就是这个原因。
+
+**处理。** 读运行中的目标一律加 `mode=HotPlug`：
+
+```bash
+STM32_Programmer_CLI -c port=SWD mode=HotPlug -r32 <地址> <字节数>
+```
+
+用 `HotPlug` 时 `VTOR` 应为 `0x08000000`，`RCC->CFGR` 的 `SW` 与 `SWS` 应为 2。
+`tools/verify.sh` 已按这个方式读。
+
+## 读一次内存程序就不动了
+
+**症状。** 连续采样 LED 状态，看到的状态一直是同一个，像卡住了。
+
+**判断。** CLI 每次连接都会 halt 核，采样间隔越密，程序真正运行的时间越少。
+状态不变是采样方式造成的，不是固件问题。
+
+**处理。** 采样之间留出比动作周期更长的间隔（`tools/verify.sh` 用 0.7 秒对付 500ms 的相位），
+或者改用不打断运行的判断依据，例如读 `OSTime` 的增量判断节拍、读 `OSTCBDly` 的递减判断任务在跑。
+
+## OS 根本没有启动
+
+**症状。** 烧写成功，但 LED 全灭；读 `OSRunning` 为 0、`OSTaskCtr` 为 0。
+
+**判断。** 程序在 `OSStart()` 之前就停了。常见原因是初始化顺序错：
+`OSMutexCreate()`、`OSSemCreate()` 这类对象创建依赖 `OSInit()` 建好的空闲链，
+在 `OSInit()` 之前调用会返回 `OS_ERR_PEVENT_NULL`；如果代码在创建失败时死等，程序就停在那里。
+
+**处理。** 顺序固定为 `BSP_Init()` → `OSInit()` → 创建事件与互斥量 → `OSTaskCreate()` → `OSStart()`。
+计数器类对象创建失败时，宁可进一个可被调试器观察的死循环，也不要在没有保护的情况下继续。
+
+## 互斥量把任务锁死
+
+**症状。** 某个任务停住不动，读它的 TCB 得到 `OSTCBStat` 为 `0x10`（`OS_STAT_MUTEX`），
+而互斥量的 `OSEventPtr` 指向它**自己**的 TCB，`OSEventCnt` 的低字节是它自己的优先级。
+
+**判断。** 互斥量的 PIP 配置错了。`OSMutexCreate(prio)` 的 `prio` 必须**比所有使用该互斥量的任务优先级都高**
+（数值更小）。否则 `OSMutexPend()` 里 `if (OSTCBCur->OSTCBPrio <= pip)` 成立，
+它**已经把锁交出去**，却返回 `OS_ERR_PIP_LOWER`；调用方如果只在 `err == OS_ERR_NONE` 时才
+`OSMutexPost()`，锁就永久泄漏，下一轮 Pend 时任务把自己堵死。
+
+**处理。** 把 `CTRL_MUTEX_PRIO` 设成比用户任务都小的空号（本工程任务用 4、5，互斥量用 3），
+并在源码里加编译期检查。`APP/app.c` 顶部有对应的 `#error`，`APP/app_cfg.h` 有规则说明。
+
+## 节拍看起来不对
+
+**症状。** 怀疑 1ms 节拍没生效，`OSTimeDlyHMSM()` 的实际延时不是设定的毫秒数。
+
+**判断。** 直接读 `SysTick->LOAD`（`0xE000E014`）。168MHz 配 1kHz 时应为 167999。
+再看 `SystemCoreClock` 变量是否为 168000000 左右。两者都对，节拍就是对的；
+`tools/verify.sh` 还会用 1 秒内 `OSTime` 的增量交叉确认。
+
+**处理。** `LOAD` 不对时检查 `SysTick_init()` 用的 `SystemCoreClock` 是否在
+`SystemClock_Config()` 之后才被 `SystemCoreClockUpdate()` 更新，以及 PLL 是否真的生效
+（`RCC->CFGR` 的 `SW` 与 `SWS` 为 2）。
+
+## LED 不亮或常亮
+
+**症状。** 固件在跑（`OSRunning` 为 1，`OSTime` 在涨），但 LED 没有预期变化。
+
+**判断。** 读 `GPIOF->MODER`（`0x40021400`）与 `GPIOF->ODR`（`0x40021414`）。
+PF11、PF12 的 MODER 应为 1（输出），`RCC->AHB1ENR`（`0x40023830`）的第 5 位应为 1。
+MODER 为 0 说明 `LED_GPIO_Config()` 没执行到，回头看 `BSP_Init()` 的调用顺序。
+`ODR` 对应位为 0 表示该灯亮：低电平点亮，别按高电平点亮的习惯读。
+
+**处理。** 共阳接法下 `LED_R(ON)` 写的是 `GPIO_PIN_RESET`。改接线或换板时同步改
+`BSP/led.h` 的宏，不要只改调用处的极性。
+
+## ST-LINK_gdbserver 报 `Target unknown MCU target`
+
+**症状。** `ST-LINK_gdbserver` 启动即失败，报 `Target unknown MCU target`，
+而同一块板子上 `STM32_Programmer_CLI` 工作正常。
+
+**判断。** 本机的 ST-Link 固件为 `V2J45M30`，CubeCLT 7.14 版的 GDB Server 认不出这个组合，
+CubeProgrammer 提示过固件可升级。属于工具版本问题，不是固件问题。
+
+**处理。** 烧写与自检都用 `STM32_Programmer_CLI`，不依赖 GDB Server；
+需要源码级调试时先升级 ST-Link 固件再试。

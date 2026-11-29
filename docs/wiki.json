@@ -1,0 +1,195 @@
+{
+  "version": 1,
+  "project_name": "星火一号 uC/OS-II LED 与按键演示",
+  "roots": [
+    {
+      "path": "docs",
+      "role": "knowledge"
+    },
+    {
+      "path": "dev",
+      "role": "process"
+    },
+    {
+      "path": "archive",
+      "role": "archive"
+    }
+  ],
+  "modules": [],
+  "entrypoints": [
+    "README.md",
+    "AGENTS.md",
+    "docs/INDEX.md",
+    "dev/INDEX.md"
+  ],
+  "pages": [
+    {
+      "path": "AGENTS.md",
+      "role": "entry",
+      "max_chars": 9000
+    },
+    {
+      "path": "docs/INDEX.md",
+      "role": "entry",
+      "max_chars": 4000
+    },
+    {
+      "path": "README.md",
+      "role": "entry",
+      "max_chars": 6000
+    },
+    {
+      "path": "CHANGELOG.md",
+      "role": "entry",
+      "max_chars": 8000
+    }
+  ],
+  "exclude": [
+    ".git/**",
+    "build/**",
+    "**/__pycache__/**",
+    "scripts/wiki/**"
+  ],
+  "dir_budgets": {
+    "dev/*": 50,
+    "dev/plans": 30,
+    "dev/inbox/*": 30,
+    "dev/reviews/*": 20
+  },
+  "requirements": {
+    "files": [
+      "docs/requirements/*.md"
+    ],
+    "tests": [
+      "tools/verify.sh",
+      "tools/check-static.sh",
+      "tests/*"
+    ]
+  },
+  "verification": {
+    "review_by_required": [
+      "docs/guides/*"
+    ]
+  },
+  "reconcile": [
+    {
+      "name": "led-modes",
+      "docs": [
+        "docs/overview.md"
+      ],
+      "doc_pattern": "(LED_MODE_[A-Z_]+)",
+      "code": [
+        "APP/app.c"
+      ],
+      "code_pattern": "(LED_MODE_[A-Z_]+)",
+      "ignore": [
+        "LED_MODE_COUNT"
+      ]
+    }
+  ],
+  "verify": {
+    "commands": [
+      {
+        "name": "check",
+        "kind": "check",
+        "run": [
+          "python3",
+          "scripts/wiki/wiki.py",
+          "check",
+          "--root",
+          "."
+        ],
+        "summary_lines": 2,
+        "summary_from": "start"
+      },
+      {
+        "name": "static",
+        "kind": "check",
+        "run": [
+          "bash",
+          "tools/check-static.sh"
+        ],
+        "summary_lines": 3,
+        "summary_from": "end",
+        "timeout": 60
+      },
+      {
+        "name": "build",
+        "kind": "build",
+        "run": [
+          "cmake",
+          "--build",
+          "--preset",
+          "Debug"
+        ],
+        "summary_lines": 6,
+        "summary_from": "end",
+        "timeout": 600
+      }
+    ],
+    "files": [
+      "CMakeLists.txt",
+      "cmake/arm-none-eabi.cmake",
+      "tools/verify.sh",
+      "tools/check-static.sh"
+    ]
+  },
+  "remind": {
+    "watch": [
+      {
+        "name": "bsp",
+        "code": [
+          "BSP/*",
+          "USER/stm32f4xx_it.c"
+        ],
+        "docs": [
+          "docs/overview.md",
+          "docs/guides/troubleshooting.md"
+        ]
+      },
+      {
+        "name": "app",
+        "code": [
+          "APP/*"
+        ],
+        "docs": [
+          "docs/requirements/uos-led-demo.md",
+          "docs/standards/development.md"
+        ]
+      },
+      {
+        "name": "port",
+        "code": [
+          "uCOS-II/Ports/*"
+        ],
+        "docs": [
+          "docs/decisions/*",
+          "docs/overview.md"
+        ]
+      },
+      {
+        "name": "build",
+        "code": [
+          "CMakeLists.txt",
+          "cmake/*",
+          "STM32F407ZGTx_FLASH.ld",
+          "tools/verify.sh"
+        ],
+        "docs": [
+          "docs/guides/build-and-flash.md"
+        ]
+      }
+    ],
+    "threshold": {
+      "commits": 10,
+      "lines": 300
+    },
+    "block_at": {
+      "commits": 30
+    },
+    "ask_user": [
+      "docs/requirements/*",
+      "docs/decisions/*"
+    ]
+  }
+}
