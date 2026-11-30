@@ -2,6 +2,15 @@
 
 本工程是星火一号（STM32F407ZGTx）上的 uC/OS-II LED 与按键演示，学习用途，不是产品。
 
+**仓库有两条长期分支，不要提错：**
+
+- `main`：自己的项目，长期演进的功能与设计。
+- `lab`：学校实验课，按实验指导书做的演示与验证代码。实验课代码不回合并 `main`。
+
+共享部分（`uCOS-II/Ports/`、`BSP/`、构建脚本）在 `main` 上改，再合进 `lab`。
+判断当前分支用 `git branch --show-current`；提交前先确认它在预期的那条分支上。
+详细边界见 [开发规范](docs/standards/development.md)。
+
 - `docs/` 保存当前需求、原则与设计；`dev/` 保存路线图与待处理项；`archive/` 保存历史。
   按任务检索历史，不把历史正文直接当作当前规范。
 - **`uCOS-II/Source/` 是 Micrium 内核，不改。** 适配板子只动 `uCOS-II/Ports/`、`BSP/`、
