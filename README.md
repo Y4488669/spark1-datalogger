@@ -81,6 +81,7 @@ uCOS-II/Source/            内核，保持原样
 uCOS-II/Ports/             移植层：os_cpu_a.S 等
 Drivers/                   ST CMSIS + HAL
 cmake/  CMakeLists.txt     构建
+.clangd                    编辑器（clangd）用的编译数据库位置
 tools/verify.sh            运行时自检
 tests/bringup_led.c        对照固件：纯 HAL 点灯，排查用
 ```

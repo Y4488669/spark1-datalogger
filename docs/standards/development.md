@@ -45,6 +45,30 @@ python3 scripts/wiki/wiki.py verify --root .
 
 中文注释与文档统一用 UTF-8。原始例程是 GBK，导入时已转码；再从外部粘贴代码时注意编码。
 
+## 编辑器与 .clangd
+
+仓库根的 `.clangd` 只做一件事：告诉 clangd 编译数据库在 `build/Debug`。
+
+`CMAKE_EXPORT_COMPILE_COMMANDS` 生成的 `compile_commands.json` 在
+`build/<预设名>/` 下，而 clangd 自动查找只认源文件祖先目录里的
+`compile_commands.json` 与 `build/compile_commands.json`；`build/Debug/` 比 `build/` 深一层，
+所以不给配置就找不到。找不到时 clangd 不用任何编译参数，把 STM32F407 的源码当主机
+x86_64 程序解析：没有 `-D STM32F407xx`、没有 `-I`，于是条件编译走错分支（编辑器里大片
+代码发灰）、跳转跳到错误位置或报 `No locations found`、诊断报一堆假错误。
+
+判断方法，不需要编辑器：
+
+```bash
+clangd --check=uCOS-II/Ports/os_cpu_c.c
+```
+
+正常时结尾是 `All checks completed, 0 errors`，且 `-triple` 为
+`thumbv7em-none-unknown-eabi`；异常时开头有 `Failed to find compilation database`，
+`-triple` 为 `x86_64-pc-linux-gnu`。
+
+改 `CMakePresets.json` 的 `binaryDir`、或改用 `Release` 预设时，同步改 `.clangd` 里那一行，
+否则编辑器看到的还是旧配置的解析结果。`.clangd` 属于构建/工具配置，不要当临时文件删除。
+
 ## 分支
 
 仓库分成两条长期分支，用途不同，**不要把两类工作提错分支**：

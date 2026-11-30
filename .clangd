@@ -1,0 +1,15 @@
+# clangd 配置
+#
+# 目的：告诉 clangd 编译数据库在哪里。
+#
+# 为什么需要这一行：CMakePresets 把构建目录设成 build/<预设名>，编译数据库因此落在
+# build/Debug/compile_commands.json。clangd 自动查找只认源文件祖先目录下的
+# compile_commands.json 和 build/compile_commands.json，build/Debug/ 比 build/ 深一层，
+# 所以它找不到，会退化成“无任何编译参数”来解析：把固件源码当主机 x86_64 程序，
+# 没有 -D STM32F407xx、没有 -I，结果是条件编译全走错分支（编辑器里大片代码发灰）、
+# 跳转跳到错误位置或直接报 No locations found、诊断出一堆假错误。
+#
+# 换成 Release 预设或改了 CMakePresets 的 binaryDir 时，同步改下面这一行。
+#
+CompileFlags:
+  CompilationDatabase: build/Debug
