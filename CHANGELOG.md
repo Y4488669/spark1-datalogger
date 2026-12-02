@@ -4,6 +4,19 @@
 
 ## 未发布
 
+### 设备框架
+
+- 新增设备模型：设备用 `DEVICE_DEFINE()` 注册到链接器段 `注册`，初始化按
+  `PRE_KERNEL`/`POST_KERNEL`/`APPLICATION` 三级执行，不再靠 `main()` 里的手写调用顺序。
+- 新增 `gpio` 与 `led` 两个子系统；板载 RGB LED 的输出改由 led 设备驱动
+  （`dev_led_red` / `dev_led_blue`），显示行为不变。
+- 目录按子系统分层：`device/gpio/`、`device/led/` 各放子系统 API 与驱动，
+  `device/board/` 放本板实例；改接线只改 `device/board/devices.c`（`BSP/led.h` 同步）。
+- 升级注意：`BSP_Init()` 不再初始化 LED 端口，LED 引脚由设备框架接管；
+  `BSP/` 的 LED 相关代码是过渡状态，计划删除，新代码请用 `device/led.h` 的 `led_on()`/`led_off()`。
+- 升级注意：`CMakeLists.txt` 的头文件路径新增了项目根目录，`device/` 里的头文件
+  用 `#include "device/xxx.h"` 的限定路径引用，避免与 `BSP/led.h` 同名冲突。
+
 ### 按键控制
 
 - 新增四个板载按键的控制：KEY0 切换 LED 模式，KEY1/KEY2 调节步进间隔，WK_UP 暂停或继续。

@@ -21,6 +21,14 @@
 #   UOS-03.1  GPIOF 时钟使能，PF11/PF12 为输出
 #   UOS-03.2  GPIOF->ODR 观察到多种 LED 状态
 #   UOS-04.4  GPIOC 时钟使能，PC0/PC1/PC4/PC5 为输入且内部上拉
+#   DEV-01.5  读各设备 state.initialized，确认 init 跑过且成功
+#   DEV-02.1  三级初始化在 main() 里按 PRE_KERNEL -> POST_KERNEL -> APPLICATION 调用
+#   DEV-03.2  gpio 读回电平与写入一致（借 LED 引脚：点亮的灯读回低电平）
+#   DEV-03.3  GPIOF/GPIOC 的 AHB1 时钟由 gpio 驱动使能
+#   DEV-04.1  led_on/led_off 通过 set_brightness 生效（观察 ODR 变化）
+#   DEV-06.1  LED 显示行为与加框架前相同（红→蓝→红蓝→全灭）
+#   DEV-06.3  框架 LED 输出与按键控制（s_ctrl 的 mode/delay/paused）同时可用
+#   DEV-06.2  引脚号一致由 tools/check-static.sh 检查
 #   UOS-05.1  build/Debug 下 .elf/.hex/.bin 三件套存在
 #   UOS-05.3 UOS-07.1 UOS-07.2  输出逐项含实际值与期望值，读数用 HotPlug 不复位
 #
@@ -217,6 +225,30 @@ if [ -n "$sc" ]; then
     printf "  %-34s %s\n" "paused (1=暂停)" "$paused"
     chk "delay_ms 在 100..1000 之间" "$( [ "$dly" -ge 100 ] && [ "$dly" -le 1000 ] && echo yes || echo no )" "yes"
 fi
+
+# ---------------------------------------------------------------- 设备框架
+echo
+echo "--- 设备框架（读 device_state 与段边界）---"
+dstart=$(sym __device_start); dend=$(sym __device_end)
+if [ -n "$dstart" ] && [ -n "$dend" ]; then
+    span=$(( 0x$dend - 0x$dstart ))
+    printf "  %-34s %d 字节\n" "设备段长度" "$span"
+    chk "设备段非空 (DEV-07.1)" "$( [ "$span" -gt 0 ] && echo yes || echo no )" "yes"
+fi
+
+# 每个设备的 state 是 RAM 里的字节对：{ initialized, init_res }
+for pair in "dev_led_red:UOS-LED-R" "dev_led_blue:UOS-LED-B" "dev_gpiof:GPIOF" "dev_gpioc:GPIOC"; do
+    id=${pair%%:*}; label=${pair##*:}
+    st=$(sym "${id}_state")
+    if [ -z "$st" ]; then
+        printf "  [FAIL] %-34s 找不到 %s_state\n" "设备 $label 的状态符号" "$id"
+        fail=$((fail+1)); continue
+    fi
+    v=$(rd "0x$st" 4 | awk '{print $1}')
+    init=$(( 0x${v:-0} & 0xFF )); res=$(( (0x${v:-0} >> 8) & 0xFF ))
+    printf "  %-34s initialized=%d init_res=%d\n" "$label" "$init" "$res"
+    chk "$label 初始化成功 (DEV-01.5)" "$init/$res" "1/0"
+done
 
 echo
 echo "--- LED 实际输出（ODR，采 8 次，每次间隔 0.7s）---"

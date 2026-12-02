@@ -15,7 +15,13 @@
       "role": "archive"
     }
   ],
-  "modules": [],
+  "modules": [
+    {
+      "name": "device",
+      "path": "device",
+      "entry": "device/README.md"
+    }
+  ],
   "entrypoints": [
     "README.md",
     "AGENTS.md",
@@ -103,17 +109,6 @@
         "summary_from": "start"
       },
       {
-        "name": "static",
-        "kind": "check",
-        "run": [
-          "bash",
-          "tools/check-static.sh"
-        ],
-        "summary_lines": 3,
-        "summary_from": "end",
-        "timeout": 60
-      },
-      {
         "name": "build",
         "kind": "build",
         "run": [
@@ -125,6 +120,17 @@
         "summary_lines": 6,
         "summary_from": "end",
         "timeout": 600
+      },
+      {
+        "name": "static",
+        "kind": "check",
+        "run": [
+          "bash",
+          "tools/check-static.sh"
+        ],
+        "summary_lines": 3,
+        "summary_from": "end",
+        "timeout": 60
       }
     ],
     "files": [
@@ -177,6 +183,18 @@
         ],
         "docs": [
           "docs/guides/build-and-flash.md"
+        ]
+      },
+      {
+        "name": "device",
+        "code": [
+          "device/*",
+          "device/*/*"
+        ],
+        "docs": [
+          "device/README.md",
+          "docs/requirements/device-framework.md",
+          "docs/decisions/device-framework.md"
         ]
       }
     ],

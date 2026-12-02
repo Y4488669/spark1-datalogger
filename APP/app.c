@@ -23,6 +23,9 @@
 
 #include "includes.h"
 
+#include "device/board/devices.h"   /* 板级设备声明：dev_led_red / dev_led_blue */
+#include "device/led/led.h"       /* led 子系统 API：led_on / led_off */
+
 /* ------------------------------------------------------------------ 编译期检查 */
 /* 互斥量的 PIP 必须比所有使用它的任务优先级都高（数值更小），详见 app_cfg.h */
 #if (CTRL_MUTEX_PRIO >= LED_TASK_PRIO) || (CTRL_MUTEX_PRIO >= KEY_TASK_PRIO)
@@ -57,6 +60,21 @@ static ctrl_t    s_ctrl =
     0u
 };
 static OS_EVENT *s_ctrl_mutex;          /* 保护 s_ctrl 的互斥量 */
+
+/* ------------------------------------------------------------------ LED 输出小包装 */
+
+/* 逻辑 1 = 亮。真机和框架都按"亮"的语义调用，共阳的极性由设备配置处理 */
+static inline void Led_R(int on)
+{
+    if (on) { (void)led_on(DEVICE_GET(dev_led_red), 0u); }
+    else    { (void)led_off(DEVICE_GET(dev_led_red), 0u); }
+}
+
+static inline void Led_B(int on)
+{
+    if (on) { (void)led_on(DEVICE_GET(dev_led_blue), 0u); }
+    else    { (void)led_off(DEVICE_GET(dev_led_blue), 0u); }
+}
 
 /* ------------------------------------------------------------------ 内部函数 */
 
@@ -109,8 +127,8 @@ static void Led_Output(const ctrl_t *c, uint32_t step)
 {
     if (c->paused)
     {
-        LED_R(OFF);
-        LED_B(OFF);
+        (void)led_off(DEVICE_GET(dev_led_red), 0u);
+        (void)led_off(DEVICE_GET(dev_led_blue), 0u);
         return;
     }
 
@@ -119,26 +137,26 @@ static void Led_Output(const ctrl_t *c, uint32_t step)
     case LED_MODE_TRIO:
         switch (step & 0x03u)
         {
-        case 0u:  LED_R(ON);  LED_B(OFF); break;    /* 红 */
-        case 1u:  LED_R(OFF); LED_B(ON);  break;    /* 蓝 */
-        case 2u:  LED_R(ON);  LED_B(ON);  break;    /* 红蓝同亮 */
-        default:  LED_R(OFF); LED_B(OFF); break;    /* 全灭 */
+        case 0u:  Led_R(1); Led_B(0); break;    /* 红 */
+        case 1u:  Led_R(0); Led_B(1); break;    /* 蓝 */
+        case 2u:  Led_R(1); Led_B(1); break;    /* 红蓝同亮 */
+        default:  Led_R(0); Led_B(0); break;    /* 全灭 */
         }
         break;
 
     case LED_MODE_BLINK_R:
-        LED_R(((step & 0x01u) != 0u) ? OFF : ON);
-        LED_B(OFF);
+        Led_R((step & 0x01u) != 0u ? 0 : 1);
+        Led_B(0);
         break;
 
     case LED_MODE_BLINK_B:
-        LED_R(OFF);
-        LED_B(((step & 0x01u) != 0u) ? OFF : ON);
+        Led_R(0);
+        Led_B((step & 0x01u) != 0u ? 0 : 1);
         break;
 
     case LED_MODE_ALTERNATE:
-        if ((step & 0x01u) == 0u) { LED_R(ON);  LED_B(OFF); }
-        else                     { LED_R(OFF); LED_B(ON);  }
+        if ((step & 0x01u) == 0u) { Led_R(1); Led_B(0); }
+        else                     { Led_R(0); Led_B(1); }
         break;
 
     case LED_MODE_SOS:
@@ -151,14 +169,14 @@ static void Led_Output(const ctrl_t *c, uint32_t step)
             1, 1, 1, 0, 0, 0, 0, 0       /* --- */
         };
         uint32_t idx = step % (sizeof(sos) / sizeof(sos[0]));
-        LED_R((sos[idx] != 0u) ? ON : OFF);
-        LED_B(OFF);
+        Led_R((sos[idx] != 0u) ? 1 : 0);
+        Led_B(0);
         break;
     }
 
     default:
-        LED_R(OFF);
-        LED_B(OFF);
+        Led_R(0);
+        Led_B(0);
         break;
     }
 }

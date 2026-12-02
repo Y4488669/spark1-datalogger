@@ -1,0 +1,69 @@
+/**
+  ******************************************************************************
+  * @file    devices.c
+  * @brief   星火一号的硬件实例配置表
+  *
+  *          这个文件相当于 Zephyr 里由 devicetree 生成的那一层：把"板子上有什么"
+  *          写成常量，驱动代码只解释它，不写死引脚。
+  *
+  *          改接线时只改这里（以及 BSP/led.h、BSP/key.h，两者必须一致，见 DEV-06.2）。
+  *
+  *          名字用的是宏 DEVICE_DEFINE 的第一个参数，这个名字同时也是 C 标识符，
+  *          所以其他文件要通过 device/devices.h 里的 extern 声明来用它。
+  ******************************************************************************
+  */
+
+#include "stm32f4xx_hal.h"
+
+#include "device/board/devices.h"
+
+#include "device/device.h"
+#include "device/gpio/gpio.h"
+#include "device/led/led.h"
+#include "device/gpio/gpio_stm32.h"   /* struct gpio_stm32_config + 驱动的 api/init */
+#include "device/led/led_gpio.h"     /* struct led_gpio_config   + 驱动的 api/init */
+
+/* ---------------------------------------------------------------- GPIO 端口 */
+/* 星火一号的 RGB LED 在 GPIOF，按键在 GPIOC */
+static const struct gpio_stm32_config gpiof_config = {
+    .port    = GPIOF,
+    .clk_bit = RCC_AHB1ENR_GPIOFEN,
+};
+
+static const struct gpio_stm32_config gpioc_config = {
+    .port    = GPIOC,
+    .clk_bit = RCC_AHB1ENR_GPIOCEN,
+};
+
+/* 端口先初始化（优先级 0），用端口的设备再初始化（优先级 20） */
+DEVICE_DEFINE(dev_gpiof, "GPIOF", gpio_stm32_init, NULL, &gpiof_config,
+              DEVICE_LEVEL_PRE_KERNEL, 0, &gpio_stm32_api);
+
+DEVICE_DEFINE(dev_gpioc, "GPIOC", gpio_stm32_init, NULL, &gpioc_config,
+              DEVICE_LEVEL_PRE_KERNEL, 0, &gpio_stm32_api);
+
+/* ---------------------------------------------------------------- RGB LED */
+/* 星火一号：共阳接法，低电平点亮；PF12 = 红，PF11 = 蓝 */
+static const struct led_gpio_cfg_entry led_red_entries[] = {
+    { .gpio = DEVICE_GET(dev_gpiof), .pin = (1u << 12), .active_low = true },
+};
+
+static const struct led_gpio_config led_red_config = {
+    .num_leds = sizeof(led_red_entries) / sizeof(led_red_entries[0]),
+    .leds     = led_red_entries,
+};
+
+static const struct led_gpio_cfg_entry led_blue_entries[] = {
+    { .gpio = DEVICE_GET(dev_gpiof), .pin = (1u << 11), .active_low = true },
+};
+
+static const struct led_gpio_config led_blue_config = {
+    .num_leds = sizeof(led_blue_entries) / sizeof(led_blue_entries[0]),
+    .leds     = led_blue_entries,
+};
+
+DEVICE_DEFINE(dev_led_red, "LED_RED", led_gpio_init, NULL, &led_red_config,
+              DEVICE_LEVEL_PRE_KERNEL, 20, &led_gpio_api);
+
+DEVICE_DEFINE(dev_led_blue, "LED_BLUE", led_gpio_init, NULL, &led_blue_config,
+              DEVICE_LEVEL_PRE_KERNEL, 20, &led_gpio_api);

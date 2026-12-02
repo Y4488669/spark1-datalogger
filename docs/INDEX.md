@@ -10,6 +10,10 @@
 | 理解为什么用软浮点 | [软浮点决策](decisions/soft-float-abi.md) |
 | 理解移植层与向量表的绑定方式 | [移植层与向量表决策](decisions/port-and-vector-table.md) |
 
-本仓库只有一个固件模块，模块知识就在上面的页面里，没有独立的模块入口。
+| 什么时候读 | 正文 |
+|---|---|
+| 新增外设、理解设备注册与分级初始化 | [device 模块](../device/README.md) |
+| 设备框架的需求与验收条件 | [设备框架需求](requirements/device-framework.md) |
+| 为什么用链接器段注册、放弃了哪些方案 | [设备框架决策](decisions/device-framework.md) |
 
 这里维护当前知识导航；过程与进度见[开发入口](../dev/INDEX.md)。

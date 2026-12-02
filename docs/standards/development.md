@@ -15,6 +15,12 @@
 `uCOS-II/Source/` 的改动会破坏[UOS-06](../requirements/uos-led-demo.md#uos-06-内核源码保持原样)，
 确实要改时先改需求并说明理由。
 
+**新增外设走设备框架。** 在 `device/<子系统>/` 下放子系统 API 与驱动实现，
+实例配置写在 `device/board/devices.c`，
+用 `DEVICE_DEFINE()` 注册；不要新增手写的设备列表，也不要在驱动实现里写端口与引脚号。
+`DEVICE_DEFINE()` 的 `level` 与 `prio` 必须是不带后缀的整数常量（写成 `1u` 段名会匹配不到，
+设备会被链接脚本漏掉）。步骤见 [device/README.md](../../device/README.md)。
+
 **默认配置集中在配置头。** 任务优先级与栈大小只写在 `APP/app_cfg.h`，
 内核开关只写在 `APP/os_cfg.h`，不要在调用处写死数值。
 

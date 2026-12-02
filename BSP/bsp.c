@@ -21,8 +21,10 @@ void BSP_Init(void)
     HAL_Init();              /* HAL 基础初始化（NVIC 优先级分组 4、FLASH 预取、SysTick 1ms） */
     SystemClock_Config();    /* HSE 8MHz -> SYSCLK 168MHz，AHB 168M / APB1 42M / APB2 84M */
     SysTick_init();          /* 用 SysTick 给 uC/OS-II 提供 OS_TICKS_PER_SEC 节拍 */
-    LED_GPIO_Config();       /* LED 端口初始化（PF11 / PF12） */
     KEY_GPIO_Config();       /* 按键端口初始化（PC0 / PC1 / PC4 / PC5，输入上拉） */
+
+    /* LED 端口的初始化已交给设备框架（device/devices.c 的 dev_gpiof 与 dev_led_red/blue），
+     * 见 DEV-06：BSP 暂时保留按键部分，避免同一组引脚有两个初始化者。 */
 }
 
 /**

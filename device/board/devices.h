@@ -1,0 +1,32 @@
+/**
+  ******************************************************************************
+  * @file    devices.h
+  * @brief   星火一号的设备声明
+  *
+  *          应用代码通过这里拿到设备指针，编译期解析，不经过设备名字查找。
+  *          对应 Zephyr 里 DEVICE_DT_GET(DT_NODELABEL(...)) 的位置。
+  ******************************************************************************
+  */
+
+#ifndef DEVICE_DEVICES_H_
+#define DEVICE_DEVICES_H_
+
+#include "device/device.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* 端口 */
+DEVICE_DECLARE(dev_gpiof);
+DEVICE_DECLARE(dev_gpioc);
+
+/* 板载 RGB LED（共阳，低电平点亮） */
+DEVICE_DECLARE(dev_led_red);
+DEVICE_DECLARE(dev_led_blue);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* DEVICE_DEVICES_H_ */

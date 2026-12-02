@@ -46,6 +46,7 @@ set(CMAKE_C_FLAGS_RELEASE "-O2 -g")
 
 # ------------------------------------------------------------------ 头文件路径
 set(INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}          # 让 device/ 里的头文件用 "device/xxx.h" 限定路径引用
     ${CMAKE_SOURCE_DIR}/USER
     ${CMAKE_SOURCE_DIR}/APP
     ${CMAKE_SOURCE_DIR}/BSP
@@ -66,6 +67,14 @@ set(APP_SOURCES
     BSP/led.c
     BSP/key.c
     APP/app.c
+)
+
+# 设备框架：核心 + 两个子系统（gpio / led）+ 星火一号的实例配置表
+set(DEVICE_SOURCES
+    device/device.c                     # 框架核心
+    device/gpio/gpio_stm32.c            # gpio 子系统的 STM32F4 驱动
+    device/led/led_gpio.c               # led 子系统（建在 gpio 之上）
+    device/board/devices.c              # 本板实例表，相当于 Zephyr 的 devicetree
 )
 
 # uC/OS-II 内核（ucos_ii.c 是把所有 .c 合并的版本，不能和下面的一起编译）
@@ -107,6 +116,7 @@ set(DRIVER_SOURCES
 # ------------------------------------------------------------------ 可执行文件
 add_executable(${PROJECT_NAME}
     ${APP_SOURCES}
+    ${DEVICE_SOURCES}
     ${UCOS_SOURCES}
     ${DRIVER_SOURCES}
 )

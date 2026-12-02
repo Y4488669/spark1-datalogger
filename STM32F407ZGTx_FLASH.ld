@@ -61,6 +61,38 @@ SECTIONS
         __exidx_end = .;
     } >FLASH
 
+    /* ------------------------------------------------------------------
+     * 设备段：device/ 里的 DEVICE_DEFINE() 把每个设备放进
+     *   .z_device_<级别>_P_<优先级>_<设备名>
+     * 这里按级别分段，每个级别内用三个 glob 分别匹配 1/2/3 位数的优先级，
+     * 使字典序等于数值序（与 Zephyr 的 CREATE_OBJ_LEVEL 同一手法）。
+     * 结果是一个连续的设备数组，顺序就是初始化顺序。
+     * ------------------------------------------------------------------ */
+    .z_device : ALIGN(4)
+    {
+        __device_start = .;
+
+        __device_level1_start = .;
+        KEEP(*(SORT(.z_device_1_P_?_*)));
+        KEEP(*(SORT(.z_device_1_P_??_*)));
+        KEEP(*(SORT(.z_device_1_P_???_*)));
+        __device_level1_end = .;
+
+        __device_level2_start = .;
+        KEEP(*(SORT(.z_device_2_P_?_*)));
+        KEEP(*(SORT(.z_device_2_P_??_*)));
+        KEEP(*(SORT(.z_device_2_P_???_*)));
+        __device_level2_end = .;
+
+        __device_level3_start = .;
+        KEEP(*(SORT(.z_device_3_P_?_*)));
+        KEEP(*(SORT(.z_device_3_P_??_*)));
+        KEEP(*(SORT(.z_device_3_P_???_*)));
+        __device_level3_end = .;
+
+        __device_end = .;
+    } >FLASH
+
     .preinit_array : ALIGN(4)
     {
         PROVIDE_HIDDEN(__preinit_array_start = .);

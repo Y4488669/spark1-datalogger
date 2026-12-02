@@ -32,7 +32,8 @@
 | 模块 | 职责 | 入口 |
 |---|---|---|
 | 应用层 | 任务与共享控制参数 | `APP/app.c`、`APP/app.h` |
-| 板级支持 | 时钟、节拍、LED、按键的初始化与驱动 | `BSP/` |
+| 设备框架 | 设备对象、注册、分级初始化，`gpio` 与 `led` 子系统 | [device/README.md](../device/README.md) |
+| 板级支持 | 时钟、节拍、按键的初始化与驱动（LED 已交给设备框架，`BSP/` 待删） | `BSP/` |
 | 移植层 | Cortex-M4 上下文切换与临界区 | `uCOS-II/Ports/` |
 | 内核 | uC/OS-II 本体，不修改 | `uCOS-II/Source/` |
 | 启动与器件 | CMSIS、启动文件、HAL | `Drivers/` |
@@ -52,6 +53,42 @@
 
 两个用户任务通过共享控制块 `s_ctrl`（模式、延时、暂停标志）通信，用互斥量保护。
 互斥量的 PIP 必须比所有使用它的任务优先级都高，原因见[排障手册](guides/troubleshooting.md#互斥量把任务锁死)。
+
+### 设备框架
+
+对应需求：DEV-01、DEV-02、DEV-03、DEV-04、DEV-05、DEV-06、DEV-07。
+
+设备是一组 `const struct device`，靠链接器段 `注册`，不维护手写注册表：
+
+```
+DEVICE_DEFINE(id, "名字", init, data, config, 级别, 优先级, api)
+        └─→ .z_device_<级别>_P_<优先级>_<id>  段
+                                     ↓
+STM32F407ZGTx_FLASH.ld 按级别分段、级别内按优先级排序
+                                     ↓
+                       [__device_start, __device_end) 连续数组
+```
+
+初始化按级别插在 uC/OS-II 的启动顺序里，而不是在 `main()` 里手写设备调用顺序：
+
+| 级别 | `main()` 里的位置 | 能用的东西 |
+|---|---|---|
+| `DEVICE_LEVEL_PRE_KERNEL` | `BSP_Init()` 之后、`OSInit()` 之前 | 寄存器、HAL |
+| `DEVICE_LEVEL_POST_KERNEL` | `OSInit()` 之后 | 互斥量、信号量、任务 |
+| `DEVICE_LEVEL_APPLICATION` | `OSStart()` 之前 | 上面两级的设备 |
+
+目录按子系统分层：`device/device.{h,c}` 是框架核心，`device/gpio/`、`device/led/`
+各自放子系统的 API 头文件与驱动，`device/board/` 放本板实例。结构见
+[device/README.md](../device/README.md)。
+
+硬件实例写在 `device/board/devices.c` 的常量表里，相当于 Zephyr 里 devicetree 的位置；
+设备之间用 `DEVICE_GET()` 在编译期取地址。当前注册四个设备：
+`dev_gpioc`、`dev_gpiof`（优先级 0）、`dev_led_blue`、`dev_led_red`（优先级 20，依赖端口）。
+
+子系统分层：应用调 `led_on()` → `led_gpio` 驱动 → `gpio_pin_set()` → `gpio_stm32` 驱动 →
+HAL。`active_low`（共阳极低电平点亮）只出现在 `board/devices.c` 的配置里，驱动与调用者都不判断极性。
+
+与 Zephyr 的差异以及放弃的方案见[设备框架决策](decisions/device-framework.md)。
 
 ### LED 显示模式
 
@@ -104,6 +141,8 @@ PendSV 中保存与恢复 R4-R11。
 - RGB LED 只引出了红、蓝两路，没有绿色。
 - 工程没有 CMake 单元测试，能自动验证的是构建、文档检查和依赖板子的 `tools/verify.sh`。
 - `tools/verify.sh` 依赖 `STM32_Programmer_CLI` 与已连接的 ST-Link，不能在无板环境运行。
+- 设备框架没有电源管理、依赖图、运行时增删设备，也没有 devicetree 与 Kconfig。
+- `BSP/` 仍保留按键驱动与旧的 LED 宏，属于过渡状态，计划删除。
 
 ## 维护与实践
 
