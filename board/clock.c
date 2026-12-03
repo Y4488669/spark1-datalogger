@@ -13,8 +13,8 @@
   */
 
 #include "stm32f4xx.h"
-#include "bsp.h"          /* Error_Handler() */
-#include "clock.h"
+#include "board/board.h"   /* Error_Handler() */
+#include "board/clock.h"
 
 void SystemClock_Config(void)
 {

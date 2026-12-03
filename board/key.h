@@ -14,8 +14,8 @@
   ******************************************************************************
   */
 
-#ifndef __KEY_H
-#define __KEY_H
+#ifndef BOARD_KEY_H_
+#define BOARD_KEY_H_
 
 #include "stm32f4xx_hal.h"
 
@@ -55,4 +55,4 @@ key_event_t KEY_Scan(void);             /* 每 KEY_SCAN_PERIOD_MS 调一次，�
 }
 #endif
 
-#endif /* __KEY_H */
+#endif /* BOARD_KEY_H_ */

@@ -9,7 +9,7 @@
   ******************************************************************************
   */
 
-#include "key.h"
+#include "board/key.h"
 
 static uint8_t key_stable;              /* 消抖后的稳定状态，bit0..3 */
 static uint8_t key_count[4];            /* 每个键的连续不一致计数 */

@@ -5,8 +5,8 @@
   *
   *          只打开本项目用得到的模块：RCC / GPIO / CORTEX / PWR / FLASH / DMA / EXTI。
   *          需要串口、SPI、TIM 等外设时，在此打开对应 HAL_XXX_MODULE_ENABLED，
-  *          并把 Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_xxx.c 加入
-  *          Drivers/CMakeLists.txt 的 HAL_SOURCES。
+  *          并把 vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_xxx.c 加入
+  *          vendor/stm32/CMakeLists.txt 的 HAL_SOURCES。
   ******************************************************************************
   */
 

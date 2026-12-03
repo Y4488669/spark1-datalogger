@@ -6,7 +6,7 @@
   *          这个文件相当于 Zephyr 里由 devicetree 生成的那一层：把"板子上有什么"
   *          写成常量，驱动代码只解释它，不写死引脚。
   *
-  *          改接线时只改这里（以及 BSP/led.h、BSP/key.h，两者必须一致，见 DEV-06.2）。
+  *          改接线时只改这里（按键引脚另见 board/key.h，两者必须一致，见 DEV-09.3）。
   *
   *          名字用的是宏 DEVICE_DEFINE 的第一个参数，这个名字同时也是 C 标识符，
   *          所以其他文件要通过 device/devices.h 里的 extern 声明来用它。
@@ -15,7 +15,7 @@
 
 #include "stm32f4xx_hal.h"
 
-#include "device/board/devices.h"
+#include "board/devices.h"
 
 #include "device/device.h"
 #include "device/gpio/gpio.h"
@@ -24,7 +24,7 @@
 #include "device/led/led_gpio.h"     /* struct led_gpio_config   + 驱动的 api/init */
 
 /* ---------------------------------------------------------------- GPIO 端口 */
-/* 星火一号的 RGB LED 在 GPIOF，按键在 GPIOC */
+/* 星火一号的 RGB LED 在 GPIOF，按键在 GPIOC（按键仍走 board/key.c） */
 static const struct gpio_stm32_config gpiof_config = {
     .port    = GPIOF,
     .clk_bit = RCC_AHB1ENR_GPIOFEN,
@@ -35,12 +35,13 @@ static const struct gpio_stm32_config gpioc_config = {
     .clk_bit = RCC_AHB1ENR_GPIOCEN,
 };
 
-/* 端口先初始化（优先级 0），用端口的设备再初始化（优先级 20） */
+/* 优先级与 board/board.c 的优先级表一致：端口 20，用端口的 led 40。
+ * 顺序由链接器按 (级别, 优先级) 排好，不靠这里的书写次序。 */
 DEVICE_DEFINE(dev_gpiof, "GPIOF", gpio_stm32_init, NULL, &gpiof_config,
-              DEVICE_LEVEL_PRE_KERNEL, 0, &gpio_stm32_api);
+              PRE_KERNEL_1, 20, &gpio_stm32_api);
 
 DEVICE_DEFINE(dev_gpioc, "GPIOC", gpio_stm32_init, NULL, &gpioc_config,
-              DEVICE_LEVEL_PRE_KERNEL, 0, &gpio_stm32_api);
+              PRE_KERNEL_1, 20, &gpio_stm32_api);
 
 /* ---------------------------------------------------------------- RGB LED */
 /* 星火一号：共阳接法，低电平点亮；PF12 = 红，PF11 = 蓝 */
@@ -63,7 +64,7 @@ static const struct led_gpio_config led_blue_config = {
 };
 
 DEVICE_DEFINE(dev_led_red, "LED_RED", led_gpio_init, NULL, &led_red_config,
-              DEVICE_LEVEL_PRE_KERNEL, 20, &led_gpio_api);
+              PRE_KERNEL_1, 40, &led_gpio_api);
 
 DEVICE_DEFINE(dev_led_blue, "LED_BLUE", led_gpio_init, NULL, &led_blue_config,
-              DEVICE_LEVEL_PRE_KERNEL, 20, &led_gpio_api);
+              PRE_KERNEL_1, 40, &led_gpio_api);

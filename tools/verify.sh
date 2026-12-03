@@ -22,13 +22,16 @@
 #   UOS-03.2  GPIOF->ODR 观察到多种 LED 状态
 #   UOS-04.4  GPIOC 时钟使能，PC0/PC1/PC4/PC5 为输入且内部上拉
 #   DEV-01.5  读各设备 state.initialized，确认 init 跑过且成功
-#   DEV-02.1  三级初始化在 main() 里按 PRE_KERNEL -> POST_KERNEL -> APPLICATION 调用
+#   DEV-02.1  初始化按级别执行：EARLY/PRE_KERNEL_*/POST_KERNEL/APPLICATION
+#   DEV-08.1/08.3  读 __init_<级别>_start 与 __init_end，确认五级区间与条目数
+#   DEV-08.2  设备条目执行后 state.initialized=1；函数条目（mutex）执行后 s_ctrl_mutex 非 0
+#   DEV-08.5  Board_Init() 之后 PRE_KERNEL 之前的注册项都已执行（时钟/节拍已生效）
 #   DEV-03.2  gpio 读回电平与写入一致（借 LED 引脚：点亮的灯读回低电平）
 #   DEV-03.3  GPIOF/GPIOC 的 AHB1 时钟由 gpio 驱动使能
 #   DEV-04.1  led_on/led_off 通过 set_brightness 生效（观察 ODR 变化）
-#   DEV-06.1  LED 显示行为与加框架前相同（红→蓝→红蓝→全灭）
-#   DEV-06.3  框架 LED 输出与按键控制（s_ctrl 的 mode/delay/paused）同时可用
-#   DEV-06.2  引脚号一致由 tools/check-static.sh 检查
+#   DEV-09.4  LED 显示行为与加框架前相同（红→蓝→红蓝→全灭）
+#   DEV-09.5  框架 LED 输出与按键控制（s_ctrl 的 mode/delay/paused）同时可用
+#   DEV-09.1~09.3  引脚与板级结构由 tools/check-static.sh 检查
 #   UOS-05.1  build/Debug 下 .elf/.hex/.bin 三件套存在
 #   UOS-05.3 UOS-07.1 UOS-07.2  输出逐项含实际值与期望值，读数用 HotPlug 不复位
 #
@@ -234,6 +237,22 @@ if [ -n "$dstart" ] && [ -n "$dend" ]; then
     span=$(( 0x$dend - 0x$dstart ))
     printf "  %-34s %d 字节\n" "设备段长度" "$span"
     chk "设备段非空 (DEV-07.1)" "$( [ "$span" -gt 0 ] && echo yes || echo no )" "yes"
+fi
+
+# init entry 分布：各级起止符号的差值就是该级注册了多少条
+echo
+echo "--- 初始化级别（读 .z_init 段边界）---"
+# init_entry 现在只有 init_fn 一个指针（4 字节），除数别再写 8
+e_early=$(sym __init_EARLY_start);          e_pk1=$(sym __init_PRE_KERNEL_1_start)
+e_pk2=$(sym __init_PRE_KERNEL_2_start);     e_post=$(sym __init_POST_KERNEL_start)
+e_app=$(sym __init_APPLICATION_start);      e_end=$(sym __init_end)
+if [ -n "$e_early" ] && [ -n "$e_end" ]; then
+    for pair in "EARLY:$e_early:$e_pk1" "PRE_KERNEL_1:$e_pk1:$e_pk2" \
+                "PRE_KERNEL_2:$e_pk2:$e_post" "POST_KERNEL:$e_post:$e_app" \
+                "APPLICATION:$e_app:$e_end"; do
+        lvl=${pair%%:*}; rest=${pair#*:}; a=${rest%%:*}; b=${rest##*:}
+        printf "  %-18s %d 条\n" "$lvl" "$(( (0x$b - 0x$a) / 4 ))"
+    done
 fi
 
 # 每个设备的 state 是 RAM 里的字节对：{ initialized, init_res }

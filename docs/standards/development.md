@@ -11,18 +11,28 @@
 
 本仓库有 `main`（自己的项目）与 `lab`（学校实验课）两条长期分支，规则见下面的「分支」一节。
 
-**内核源码不改。** 适配板子只动 `uCOS-II/Ports/`、`BSP/`、`APP/`、`USER/` 与构建脚本。
+**内核源码不改。** 适配板子只动 `uCOS-II/Ports/`、`board/`、`device/`、`app/`、`app/` 与构建脚本。
 `uCOS-II/Source/` 的改动会破坏[UOS-06](../requirements/uos-led-demo.md#uos-06-内核源码保持原样)，
 确实要改时先改需求并说明理由。
 
-**新增外设走设备框架。** 在 `device/<子系统>/` 下放子系统 API 与驱动实现，
-实例配置写在 `device/board/devices.c`，
-用 `DEVICE_DEFINE()` 注册；不要新增手写的设备列表，也不要在驱动实现里写端口与引脚号。
-`DEVICE_DEFINE()` 的 `level` 与 `prio` 必须是不带后缀的整数常量（写成 `1u` 段名会匹配不到，
-设备会被链接脚本漏掉）。步骤见 [device/README.md](../../device/README.md)。
+**板级、框架、基础设施分开。** `board/` 放这块板子特有的（时钟、按键、设备实例表），
+`device/` 放设备模型与驱动（每个子系统一个目录），`core/` 放与设备和板子都无关的基础设施
+（初始化引擎）。依赖方向只能 `board`/`device` → `core`，`core/` 不包含任何具体模块的头文件。
+仓库没有 `BSP/` 层。
 
-**默认配置集中在配置头。** 任务优先级与栈大小只写在 `APP/app_cfg.h`，
-内核开关只写在 `APP/os_cfg.h`，不要在调用处写死数值。
+**新增外设走设备框架。** 在 `device/<子系统>/` 下放子系统 API 与驱动实现，
+实例配置写在 `board/devices.c`，
+用 `DEVICE_DEFINE()` 注册；不要新增手写的设备列表，也不要在驱动实现里写端口与引脚号。
+`DEVICE_DEFINE()` 的 `level` 是五个级别单词之一，`prio` 是不带后缀的整数常量
+（写成 `1u` 段名会匹配不到，条目会被链接脚本漏掉）。步骤见 [device/README.md](../../device/README.md)。
+
+**初始化顺序靠注册，不靠调用次序。** 板级与设备的每一步初始化都用 `SYS_INIT()` 或
+`DEVICE_DEFINE()` 注册，由级别与优先级决定顺序；不要在 `main()` 或某个 init 函数里
+手写"先调 A 再调 B"。同一优先级内的顺序按段名字典序，那是稳定顺序但不能用来表达依赖，
+需要先后就拉开优先级（本工程用 0/10/20/30/40）。
+
+**默认配置集中在配置头。** 任务优先级与栈大小只写在 `app/app_cfg.h`，
+内核开关只写在 `app/os_cfg.h`，不要在调用处写死数值。
 
 统一验证入口是：
 
@@ -35,7 +45,7 @@ python3 scripts/wiki/wiki.py verify --root .
 | 改动范围 | 通过条件 |
 |---|---|
 | 只改文档 | `verify` 中的 `check` 通过 |
-| `APP/`、`BSP/`、`USER/`、`uCOS-II/Ports/`、构建脚本 | `verify` 通过（`check` 与 `build`）；有条件时再接板子跑 `./tools/verify.sh` |
+| `app/`、`board/`、`device/`、`app/`、`uCOS-II/Ports/`、构建脚本 | `verify` 通过（`check` 与 `build`）；有条件时再接板子跑 `./tools/verify.sh` |
 | 板级配置（时钟、引脚、SysTick） | 上一行加 `./tools/verify.sh` 全部通过，并记录实际寄存器值 |
 
 `tools/verify.sh` 需要 ST-Link 与已连接的板子，没有登记进 `verify`，因为它不满足
@@ -84,7 +94,7 @@ clangd --check=uCOS-II/Ports/os_cpu_c.c
 | `main` | 自己的项目 | 长期演进的功能、设计、重构。对外展示以它为准 |
 | `lab` | 学校实验课 | 按实验指导书做的演示、验证性代码、实验报告用截图与结论 |
 
-两条分支共享同一个移植结果（`uCOS-II/Ports/`、`BSP/`、构建脚本）和同一套文档系统。
+两条分支共享同一个移植结果（`uCOS-II/Ports/`、`board/`、构建脚本）和同一套文档系统。
 改共享部分时先在 `main` 上做，再把 `main` 合进 `lab`，不要在 `lab` 上反向修改共享部分。
 
 **实验课代码不进 `main`。** 实验代码是一次性的验证，按指导书要求写、能跑、能交就行，

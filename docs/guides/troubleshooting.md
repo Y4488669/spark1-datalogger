@@ -53,8 +53,10 @@ STM32_Programmer_CLI -c port=SWD mode=HotPlug -r32 <地址> <字节数>
 `OSMutexCreate()`、`OSSemCreate()` 这类对象创建依赖 `OSInit()` 建好的空闲链，
 在 `OSInit()` 之前调用会返回 `OS_ERR_PEVENT_NULL`；如果代码在创建失败时死等，程序就停在那里。
 
-**处理。** 顺序固定为 `BSP_Init()` → `OSInit()` → 创建事件与互斥量 → `OSTaskCreate()` → `OSStart()`。
-计数器类对象创建失败时，宁可进一个可被调试器观察的死循环，也不要在没有保护的情况下继续。
+**处理。** 顺序固定为 `Board_Init()` → `OSInit()` → 跑 `POST_KERNEL` 级 → 跑 `APPLICATION` 级
+→ `OSTaskCreate()` → `OSStart()`。互斥量这类依赖内核对象的初始化必须注册在 `POST_KERNEL`，
+写在 `PRE_KERNEL_*` 会拿到 `OS_ERR_PEVENT_NULL`，然后 `OSStart()` 根本不会被执行。
+计数器类对象创建失败时，宁可返回非 0 让 `sys_init_run_level()` 记一笔，也不要静默继续。
 
 ## 互斥量把任务锁死
 
@@ -67,7 +69,7 @@ STM32_Programmer_CLI -c port=SWD mode=HotPlug -r32 <地址> <字节数>
 `OSMutexPost()`，锁就永久泄漏，下一轮 Pend 时任务把自己堵死。
 
 **处理。** 把 `CTRL_MUTEX_PRIO` 设成比用户任务都小的空号（本工程任务用 4、5，互斥量用 3），
-并在源码里加编译期检查。`APP/app.c` 顶部有对应的 `#error`，`APP/app_cfg.h` 有规则说明。
+并在源码里加编译期检查。`app/app.c` 顶部有对应的 `#error`，`app/app_cfg.h` 有规则说明。
 
 ## 节拍看起来不对
 
@@ -87,11 +89,12 @@ STM32_Programmer_CLI -c port=SWD mode=HotPlug -r32 <地址> <字节数>
 
 **判断。** 读 `GPIOF->MODER`（`0x40021400`）与 `GPIOF->ODR`（`0x40021414`）。
 PF11、PF12 的 MODER 应为 1（输出），`RCC->AHB1ENR`（`0x40023830`）的第 5 位应为 1。
-MODER 为 0 说明 `LED_GPIO_Config()` 没执行到，回头看 `BSP_Init()` 的调用顺序。
+MODER 为 0 说明 `dev_gpiof` 没初始化到，回头看 `board/devices.c` 里它的级别与优先级，
+以及 `board/board.c` 的优先级表。
 `ODR` 对应位为 0 表示该灯亮：低电平点亮，别按高电平点亮的习惯读。
 
 **处理。** 共阳接法下 `LED_R(ON)` 写的是 `GPIO_PIN_RESET`。改接线或换板时同步改
-`BSP/led.h` 的宏，不要只改调用处的极性。
+`board/devices.c` 里该通道的 `active_low`，不要改驱动或调用处的极性。
 
 ## ST-LINK_gdbserver 报 `Target unknown MCU target`
 

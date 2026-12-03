@@ -7,26 +7,31 @@
 - `main`：自己的项目，长期演进的功能与设计。
 - `lab`：学校实验课，按实验指导书做的演示与验证代码。实验课代码不回合并 `main`。
 
-共享部分（`uCOS-II/Ports/`、`BSP/`、构建脚本）在 `main` 上改，再合进 `lab`。
+共享部分（`uCOS-II/Ports/`、`board/`、`device/`、构建脚本）在 `main` 上改，再合进 `lab`。
 判断当前分支用 `git branch --show-current`；提交前先确认它在预期的那条分支上。
 详细边界见 [开发规范](docs/standards/development.md)。
 
 - `docs/` 保存当前需求、原则与设计；`dev/` 保存路线图与待处理项；`archive/` 保存历史。
   按任务检索历史，不把历史正文直接当作当前规范。
-- **`uCOS-II/Source/` 是 Micrium 内核，不改。** 适配板子只动 `uCOS-II/Ports/`、`BSP/`、
-  `APP/`、`USER/` 与构建脚本。确实要改内核时先改需求条目 UOS-06 并说明理由。
+- **`uCOS-II/Source/` 是 Micrium 内核，不改。** 适配板子只动 `uCOS-II/Ports/`、`board/`、
+  `device/`、`app/` 与构建脚本。确实要改内核时先改需求条目 UOS-06 并说明理由。
 - **全工程 `-mfloat-abi=soft`。** 本移植层只保存 R4-R11，不保存 FPU 的 S16-S31。
   改成硬件浮点必须同时换保存 FPU 现场的移植层，只改编译选项会产生随机错误。
   理由见 [软浮点决策](docs/decisions/soft-float-abi.md)。
-- **默认数值只写在配置头。** 任务优先级与栈大小在 `APP/app_cfg.h`，内核开关在 `APP/os_cfg.h`，
+- **默认数值只写在配置头。** 任务优先级与栈大小在 `app/app_cfg.h`，内核开关在 `app/os_cfg.h`，
   编译选项在 `cmake/arm-none-eabi.cmake`；不要在调用处写死。
 - **互斥量的 PIP 必须比所有使用它的任务优先级高（数值更小）**（现为 3，用户任务用 4、5）。
   否则 `OSMutexPend()` 交出锁却返回 `OS_ERR_PIP_LOWER`，只在 `err == OS_ERR_NONE` 时才
-  `OSMutexPost()` 会导致锁泄漏与自锁死。`APP/app.c` 有编译期检查。
-- **对象的创建顺序固定**：`BSP_Init()` → `OSInit()` → 创建互斥量与事件 → `OSTaskCreate()` →
-  `OSStart()`。`OSMutexCreate()` 早于 `OSInit()` 会失败，OS 不会启动。
-- 引脚与有效电平只写在 `BSP/led.h`、`BSP/key.h`：LED 共阳低电平点亮，按键按下为低电平。
-  改接线时改宏，不要只改调用处的极性。
+  `OSMutexPost()` 会导致锁泄漏与自锁死。`app/app.c` 有编译期检查。
+- **对象的创建顺序固定**：`Board_Init()` → `OSInit()` → 创建互斥量与事件 → `OSTaskCreate()` →
+  `OSStart()`。`OSMutexCreate()` 早于 `OSInit()` 会失败，OS 不会启动（这正是 App 的互斥量注册在
+  `POST_KERNEL` 级别的原因）。
+- 引脚与有效电平只写在 `board/devices.c`、`board/key.h`：LED 共阳低电平点亮，按键按下为低电平。
+  改接线时改这两处，不要改驱动或调用处的极性。仓库没有 `BSP/` 层。
+- **初始化顺序靠注册，不靠调用次序。** 每一步初始化用 `SYS_INIT()` 或 `DEVICE_DEFINE()`
+  注册，级别与优先级决定先后；`level` 只接受 `EARLY`/`PRE_KERNEL_1`/`PRE_KERNEL_2`/
+  `POST_KERNEL`/`APPLICATION` 五个单词，`prio` 必须是不带后缀的整数。写错不会编译报错，
+  条目会被链接脚本漏掉。规则见 [device/README.md](device/README.md)。
 - 调试器读运行中的目标必须用 `STM32_Programmer_CLI -c port=SWD mode=HotPlug`；
   默认连接会先复位再 halt，读到的是上次运行的 RAM 残留。方法见
   [排障手册](docs/guides/troubleshooting.md)。

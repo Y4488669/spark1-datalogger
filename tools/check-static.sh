@@ -13,9 +13,9 @@
 #   DEV-01.2      设备经 .z_device 段注册，链接脚本按 (级别, 优先级) 排序
 #   DEV-01.3      新增设备不改中心注册表：设备数等于 DEVICE_DEFINE 调用数
 #   DEV-01.1      struct device 的字段齐全
-#   DEV-01.4      DEVICE_GET() 编译期取址 + device_get_binding() 名字查找
-#   DEV-02.2      三级初始化函数区分级别（device.c 的级别区间）
-#   DEV-02.3      init 只执行一次
+#   DEV-01.4      DEVICE_GET() 编译期取址 + device_get_binding() 只返回可用设备
+#   DEV-02.2      初始化按 (级别, 优先级) 排序：读 .z_init 段的符号顺序
+#   DEV-02.3      init 只执行一次（已初始化返回 -EALREADY）
 #   DEV-02.4      单个设备失败不中断后续设备
 #   DEV-03.1      gpio 参数非法返回 -EINVAL
 #   DEV-03.4      驱动未实现返回 -ENOTSUP
@@ -24,10 +24,12 @@
 #   DEV-04.4      led 驱动不碰寄存器，只用 gpio API
 #   DEV-05.1      引脚与端口只写在配置表，驱动源文件里不出现
 #   DEV-05.2      设备之间用 DEVICE_GET() 编译期引用，不走名字查找
-#   DEV-06.2      BSP/led.h 与 device/board/devices.c 的引脚号一致
-#   DEV-07.1      .z_device 段非空、边界符号存在、设备按级别与优先级排列
+#   DEV-07.1      .z_device 段非空、边界符号存在
 #   DEV-07.2      没有手写 struct device 字面量，实例都经由 DEVICE_DEFINE()
 #   DEV-07.3      驱动源文件里不出现 GPIO_PIN_n 与 GPIOA..GPIOG
+#   DEV-08.x      SYS_INIT 与设备共用 .z_init 段，各级起止符号齐全且顺序正确
+#   DEV-08.6      core/init 不认识 struct device：依赖方向只有 device → core/init
+#   DEV-09.x      板级层是 board/：引脚只写在 board/，level 单词写对
 
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -89,7 +91,7 @@ echo "--- 移植层与向量表绑定 ---"
 chk "移植层 os_cpu_a.S 存在" "$r" "yes"
 t=$(grep -c 'thumb_set[[:space:]]*PendSV_Handler' uCOS-II/Ports/os_cpu_a.S 2>/dev/null || true)
 chk "用 .thumb_set 接管 PendSV_Handler" "${t:-0}" "1"
-w=$(grep -cE '^[[:space:]]*\.weak[[:space:]]+PendSV_Handler' Drivers/CMSIS/Device/Source/startup_stm32f407xx.s 2>/dev/null || true)
+w=$(grep -cE '^[[:space:]]*\.weak[[:space:]]+PendSV_Handler' vendor/stm32/CMSIS/Device/Source/startup_stm32f407xx.s 2>/dev/null || true)
 chk "启动文件的 PendSV_Handler 是弱符号" "${w:-0}" "1"
 
 # ---------------------------------------------------------------- 设备框架
@@ -112,32 +114,60 @@ else
         if [ "$dev_size" -gt 0 ]; then
             n=$(( span / dev_size ))
             printf "  %-40s 段长 %d 字节 / 设备 %d 字节 = %d 个设备\n" "段内设备数" "$span" "$dev_size" "$n"
-            defs=$(grep -rho "DEVICE_DEFINE(" --include=*.c device/ | wc -l)
+            defs=$(grep -rho "DEVICE_DEFINE(" --include=*.c device/ board/ | wc -l)
             chk "设备数 = DEVICE_DEFINE 调用数" "$n" "$defs"
         fi
     fi
 
-    # 三个级别的边界符号都在（DEV-07.1）
+    # 设备对象之间没有级别编码了：段名只带设备名（DEV-07.1）
+    lvl_left=$("$NM" "$ELF" | grep -c "__device_level" || true)
+    chk "设备段不再编码初始化级别" "${lvl_left:-0}" "0"
+fi
+
+# ---------------------------------------------------------------- init entry
+echo
+echo "--- DEV-08 初始化排序（读 .z_init 段）---"
+if [ -z "$NM" ] || [ ! -f "$ELF" ]; then
+    printf "  [SKIP] %-40s %s\n" "init entry 检查" "缺少 ELF 或 arm-none-eabi-nm"
+else
     missing=""
-    for lvl in 1 2 3; do
-        for edge in start end; do
-            "$NM" "$ELF" | grep -q "__device_level${lvl}_${edge}$" || missing="$missing level${lvl}_${edge}"
-        done
+    for lvl in EARLY PRE_KERNEL_1 PRE_KERNEL_2 POST_KERNEL APPLICATION; do
+        "$NM" "$ELF" | grep -q "__init_${lvl}_start$" || missing="$missing $lvl"
     done
-    chk "三级的起止符号齐全" "${missing:-齐全}" "齐全"
+    "$NM" "$ELF" | grep -q "^.* __init_end$" || missing="$missing __init_end"
+    chk "五级起止符号 + __init_end" "${missing:-齐全}" "齐全"
 
-    # 设备顺序：级别 1 的最后一个设备不能晚于级别 2 的第一个（级别 2/3 为空时天然成立）
-    order_ok=yes
-    l1_end=$("$NM" "$ELF" | awk '$3=="__device_level1_end"{print $1}')
-    l2_start=$("$NM" "$ELF" | awk '$3=="__device_level2_start"{print $1}')
-    [ -n "$l1_end" ] && [ -n "$l2_start" ] && [ "$l1_end" = "$l2_start" ] || order_ok=no
-    chk "级别区间首尾相接（排序生效）" "$order_ok" "yes"
+    # 各级 start 地址必须严格递增（顺序与 enum init_level 一致）
+    a=$("$NM" -n "$ELF")
+    prev=-1; mono=yes
+    for lvl in EARLY PRE_KERNEL_1 PRE_KERNEL_2 POST_KERNEL APPLICATION; do
+        addr=$(printf '%s\n' "$a" | awk -v s="__init_${lvl}_start" '$3==s{print $1}')
+        cur=$(( 0x${addr:-0} ))
+        [ "$cur" -lt "$prev" ] && mono=no
+        prev=$cur
+    done
+    chk "DEV-08.3 各级起始地址单调递增" "$mono" "yes"
 
-    # 级别 1 内优先级：dev_gpio* 必须排在 dev_led_* 之前（prio 0 早于 20）
-    a=$("$NM" -n "$ELF" | awk '$3=="dev_gpiof"{print $1}')
-    b=$("$NM" -n "$ELF" | awk '$3=="dev_led_red"{print $1}')
-    chk "优先级 0 的端口先于优先级 20 的 led" \
-        "$([ -n "$a" ] && [ -n "$b" ] && [ "$(( 0x$a ))" -lt "$(( 0x$b ))" ] && echo yes || echo no)" "yes"
+    # 设备条目必须与设备对象一一对应（每个设备都有一条 init entry）
+    ndev=$("$NM" "$ELF" | grep -c "__init_dev_")
+    nwrap=$("$NM" "$ELF" | grep -c "__dev_init_")
+    ndevobj=$(grep -rho "DEVICE_DEFINE(" --include=*.c device/ board/ | wc -l)
+    chk "设备 init entry 数 = DEVICE_DEFINE 数" "$ndev" "$ndevobj"
+    chk "每个设备有包装函数" "$nwrap" "$ndevobj"
+
+    # SYS_INIT 也必须进段里
+    ninit=$(grep -rho "SYS_INIT(" --include=*.c BSP board APP device 2>/dev/null | wc -l)
+    printf "  %-40s %d 处 SYS_INIT，%d 条设备条目\n" "init entry 统计" "$ninit" "$ndev"
+
+    # 关键顺序：时钟在 SysTick 之前，SysTick 在 GPIO 设备之前，GPIO 在 LED 之前
+    order() { "$NM" -n "$ELF" | awk -v s="$1" '$3==s{print $1}'; }
+    c=$(order __init_bsp_clock_init); t=$(order __init_bsp_tick_init)
+    g=$(order __init_dev_dev_gpiof); l=$(order __init_dev_dev_led_red)
+    ok=yes
+    [ -n "$c" ] && [ -n "$t" ] && [ "$(( 0x$c ))" -lt "$(( 0x$t ))" ] || ok=no
+    [ -n "$t" ] && [ -n "$g" ] && [ "$(( 0x$t ))" -lt "$(( 0x$g ))" ] || ok=no
+    [ -n "$g" ] && [ -n "$l" ] && [ "$(( 0x$g ))" -lt "$(( 0x$l ))" ] || ok=no
+    chk "时钟 → 节拍 → GPIO → LED 顺序正确" "$ok" "yes"
 fi
 
 echo
@@ -157,7 +187,13 @@ if [ "${n:-0}" -ne 0 ]; then printf '%s\n' "$hits" | head -5 | sed 's/^/        
 
 echo
 echo "--- 设备框架契约（读源码）---"
-has() { grep -q -e "$2" "$1" 2>/dev/null && echo yes || echo no; }
+has() {
+    if [ "${1:-}" = "-F" ]; then
+        grep -qF -e "$3" "$2" 2>/dev/null && echo yes || echo no
+    else
+        grep -q -e "$2" "$1" 2>/dev/null && echo yes || echo no
+    fi
+}
 
 # DEV-01.1 struct device 的五个成员
 fields=yes
@@ -170,20 +206,19 @@ chk "DEV-01.1 含 ops.init" \
 
 # DEV-01.4 编译期取址 + 名字查找
 chk "DEV-01.4 DEVICE_GET 宏存在" "$(has device/device.h 'define DEVICE_GET')" "yes"
-chk "DEV-01.4 device_get_binding 实现存在" "$(has device/device.c 'device_get_binding')" "yes"
+chk "DEV-01.4 device_get_binding 只返回可用设备" \
+    "$(has device/device.c 'device_is_ready(dev) ? dev : NULL')" "yes"
+chk "DEV-01.4 device_get_binding 空名字返回 NULL" \
+    "$(grep -qF "name[0] == '\0'" device/device.c && echo yes || echo no)" "yes"
 
-# DEV-02.2 三个级别的区间分支
-lvl=yes
-for n in 1 2 3; do
-    [ "$(has device/device.c "__device_level${n}_start")" = yes ] || lvl=no
-done
-chk "DEV-02.2 三级初始化按区间分派" "$lvl" "yes"
+# DEV-02.2 分派通过 init 段的起止符号，见下面的 DEV-08 一节
+chk "DEV-02.2 用级别区间分派" "$(has core/init.c 's_levels\[level + 1\]')" "yes"
 
 # DEV-02.3 init 只执行一次
-chk "DEV-02.3 已初始化则直接返回" "$(has device/device.c 'state->initialized) {')" "yes"
+chk "DEV-02.3 已初始化返回 -EALREADY" "$(has device/device.c '-EALREADY')" "yes"
 
-# DEV-02.4 失败不中断
-chk "DEV-02.4 失败计数后继续循环" "$(has device/device.c 'failed++')" "yes"
+# DEV-02.4 失败不中断（循环搬到 init.c 了）
+chk "DEV-02.4 失败计数后继续循环" "$(has core/init.c 'failed++')" "yes"
 
 # DEV-03.1 / DEV-03.4 错误码
 chk "DEV-03.1 gpio 参数非法返回 -EINVAL" "$(has device/gpio/gpio_stm32.c '-EINVAL')" "yes"
@@ -198,16 +233,37 @@ chk "DEV-04.4 led 驱动不碰寄存器" "${hal:-0}" "0"
 # DEV-05.1 / DEV-05.2
 pin_in_driver=$(grep -cE "1u *<< *[0-9]+|GPIO_PIN_[0-9]+" device/gpio/gpio_stm32.c device/led/led_gpio.c 2>/dev/null | awk -F: '{s+=$2} END{print s+0}')
 chk "DEV-05.1 驱动里没有具体引脚号" "$pin_in_driver" "0"
-chk "DEV-05.2 配置表用 DEVICE_GET 引用设备" "$(has device/board/devices.c 'DEVICE_GET(dev_gpiof)')" "yes"
-chk "DEV-05.2 配置表不用名字查找" "$(has device/board/devices.c 'device_get_binding')" "no"
+chk "DEV-05.2 配置表用 DEVICE_GET 引用设备" "$(has board/devices.c 'DEVICE_GET(dev_gpiof)')" "yes"
+chk "DEV-05.2 配置表不用名字查找" "$(has board/devices.c 'device_get_binding')" "no"
 
-# DEV-06.2 BSP 与配置表的引脚号一致（红 12，蓝 11）
-bsp_red=$(grep -c "GPIO_PIN_12" BSP/led.h 2>/dev/null || true)
-bsp_blue=$(grep -c "GPIO_PIN_11" BSP/led.h 2>/dev/null || true)
-dev_red=$(grep -c "1u << 12" device/board/devices.c 2>/dev/null || true)
-dev_blue=$(grep -c "1u << 11" device/board/devices.c 2>/dev/null || true)
-chk "DEV-06.2 红色 LED 引脚一致 (PF12)" "$([ "${bsp_red:-0}" -ge 1 ] && [ "${dev_red:-0}" -ge 1 ] && echo yes || echo no)" "yes"
-chk "DEV-06.2 蓝色 LED 引脚一致 (PF11)" "$([ "${bsp_blue:-0}" -ge 1 ] && [ "${dev_blue:-0}" -ge 1 ] && echo yes || echo no)" "yes"
+# DEV-09.1 引脚只写在 board/，驱动目录里没有具体引脚号
+pins_in_drivers=$(grep -rcE "GPIO_PIN_[0-9]+|1u *<< *1[0-9]" device/ 2>/dev/null | awk -F: '{s+=$2} END{print s+0}')
+chk "DEV-09.1 device/ 里没有具体引脚号" "$pins_in_drivers" "0"
+chk "DEV-09.1 board/devices.c 有红色 LED 引脚 PF12" "$(has board/devices.c '1u << 12')" "yes"
+chk "DEV-09.1 board/devices.c 有蓝色 LED 引脚 PF11" "$(has board/devices.c '1u << 11')" "yes"
+
+# DEV-09.2 已经没有 BSP 层
+chk "DEV-09.2 BSP/ 已移除" "$([ -d BSP ] && echo 存在 || echo 无)" "无"
+chk "DEV-09.2 board/ 存在" "$([ -d board ] && echo yes || echo no)" "yes"
+
+# DEV-09.3 按键引脚在 board/key.h，与 devices.c 的端口一致（GPIOC）
+chk "DEV-09.3 按键在 GPIOC" "$(has board/key.h 'GPIOC')" "yes"
+chk "DEV-09.3 配置表也有 GPIOC" "$(has board/devices.c 'GPIOC')" "yes"
+
+# DEV-08.4 级别单词只能是这五个（段名靠它拼）
+bad=$(grep -rhoE "SYS_INIT\([a-z_]+, *[A-Za-z_0-9]+" --include=*.c board APP device 2>/dev/null \
+      | sed 's/.*, *//' | sort -u | grep -vE "^(EARLY|PRE_KERNEL_1|PRE_KERNEL_2|POST_KERNEL|APPLICATION)$" | tr '\n' ' ')
+chk "DEV-08.4 SYS_INIT 的级别单词合法" "${bad:-全部合法}" "全部合法"
+
+echo
+echo "--- DEV-08.6 init 引擎与设备解耦 ---"
+dep=$(grep -vE '^\s*\*|^\s*/\*|^\s*//' core/init.c core/init.h 2>/dev/null \
+      | grep -cE '#include "device/|struct device|device_init' || true)
+chk "core/ 里没有对 device 的依赖" "$dep" "0"
+chk "device.h 单向依赖 core/init.h" "$(grep -q '#include "core/init.h"' device/device.h && echo yes || echo no)" "yes"
+# init_entry 只有一个函数指针（Zephyr 的 dev 字段已去掉）
+esize=$("$NM" -S "$ELF" 2>/dev/null | awk '$4=="__init_bsp_early_init"{print $2}')
+chk "init_entry 大小 = 4 字节" "$(( 0x${esize:-0} ))" "4"
 
 echo
 if [ "$fail" -eq 0 ]; then

@@ -48,7 +48,7 @@ STM32_Programmer_CLI -c port=SWD -w build/Debug/spark1_ucos_ii_led.hex -v -rst
 和已连接的 ST-Link，因此**没有登记进 `verify`**：`verify` 只运行不依赖硬件的
 文档检查与构建。烧写后是否通过检查以本脚本的输出为准。
 
-对照固件 `tests/bringup_led.c` 不跑 uC/OS-II，只用 HAL 点灯。怀疑问题出在内核时先烧它，
+对照固件 `samples/bringup_led/bringup_led.c` 不跑 uC/OS-II，只用 HAL 点灯。怀疑问题出在内核时先烧它，
 区分板级问题与移植层问题，用法见[排障手册](troubleshooting.md)。
 
 ## 常见操作

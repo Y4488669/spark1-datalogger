@@ -54,7 +54,8 @@
     ".git/**",
     "build/**",
     "**/__pycache__/**",
-    "scripts/wiki/**"
+    "scripts/wiki/**",
+    "vendor/**"
   ],
   "dir_budgets": {
     "dev/*": 50,
@@ -68,8 +69,7 @@
     ],
     "tests": [
       "tools/verify.sh",
-      "tools/check-static.sh",
-      "tests/*"
+      "tools/check-static.sh"
     ]
   },
   "verification": {
@@ -85,7 +85,7 @@
       ],
       "doc_pattern": "(LED_MODE_[A-Z_]+)",
       "code": [
-        "APP/app.c"
+        "app/app.c"
       ],
       "code_pattern": "(LED_MODE_[A-Z_]+)",
       "ignore": [
@@ -143,10 +143,9 @@
   "remind": {
     "watch": [
       {
-        "name": "bsp",
+        "name": "board",
         "code": [
-          "BSP/*",
-          "USER/stm32f4xx_it.c"
+          "board/*"
         ],
         "docs": [
           "docs/overview.md",
@@ -156,7 +155,7 @@
       {
         "name": "app",
         "code": [
-          "APP/*"
+          "app/*"
         ],
         "docs": [
           "docs/requirements/uos-led-demo.md",
@@ -179,7 +178,8 @@
           "CMakeLists.txt",
           "cmake/*",
           "STM32F407ZGTx_FLASH.ld",
-          "tools/verify.sh"
+          "tools/verify.sh",
+          "samples/*"
         ],
         "docs": [
           "docs/guides/build-and-flash.md"
@@ -194,7 +194,8 @@
         "docs": [
           "device/README.md",
           "docs/requirements/device-framework.md",
-          "docs/decisions/device-framework.md"
+          "docs/decisions/device-framework.md",
+          "docs/decisions/init-entry-sections.md"
         ]
       }
     ],

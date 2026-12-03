@@ -8,7 +8,7 @@
 把工程烧到星火一号板看多任务调度是否在跑；按需求条目的规则修改 LED 效果或按键行为；
 在内核或移植层出问题时按排障手册定位。
 
-范围是 `APP/`、`BSP/`、`uCOS-II/Ports/` 与构建脚本。非目标是做出产品级应用、
+范围是 `app/`、`board/`、`device/`、`uCOS-II/Ports/` 与构建脚本。非目标是做出产品级应用、
 支持 F103 以外的野火板、提供 CMake 单元测试或把内核改造成其他 RTOS。
 
 ## 功能需求
@@ -88,7 +88,7 @@ LED 是共阳接法，低电平点亮。输出由 `led_mode_t` 决定，步进�
 - UOS-06.1 `uCOS-II/Source/` 与原始例程的差异只有编码从 GBK 转为 UTF-8，没有逻辑改动。（人工验证）
   验收核对：UOS-06.1，agent:pi，2026-11-29。
   核对说明：用 `git diff` 比对原始提交与移植提交，每个文件只有一行变化，且是注释里的编码产物。
-- UOS-06.2 与 CPU 相关的代码只出现在 `uCOS-II/Ports/`、`BSP/` 和启动文件中。
+- UOS-06.2 与 CPU 相关的代码只出现在 `uCOS-II/Ports/`、`board/`、`device/gpio/gpio_stm32.c` 和启动文件中。
 
 证据：[静态检查](../../tools/check-static.sh)与[变更记录](../../CHANGELOG.md)。
 

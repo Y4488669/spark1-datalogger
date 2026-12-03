@@ -26,23 +26,24 @@
   初始化级别与级别内优先级排序，形成一个连续数组。
 - DEV-01.3 新增设备只需要一个驱动源文件加一行 `DEVICE_DEFINE()`，不需要修改 `device.c` 或
   任何注册表。
-- DEV-01.4 `DEVICE_GET(id)` 能在编译期取到设备指针，`device_get_binding("名字")` 能按名字取到，
-  名字不存在时返回 `NULL`。
+- DEV-01.4 `DEVICE_GET(id)` 能在编译期取到设备指针；`device_get_binding("名字")` 只返回
+  已经初始化成功的设备，名字不存在、名字为空串或设备未就绪时返回 `NULL`（与 Zephyr 一致）。
 - DEV-01.5 `device_is_ready()` 在设备 `init` 成功返回 `true`，`init` 未执行或失败返回 `false`；
   失败原因保存在 `state.init_res` 里，取返回值的正值。
 
-### DEV-02 分级初始化
+### DEV-02 按级别执行设备初始化
 
 状态：已实现。
 
-设备按级别初始化，级别与 uC/OS-II 的启动顺序对应，而不是在 `main()` 里手写调用顺序。
+设备的初始化不再由 `main()` 手写调用顺序，而是注册成 init entry，由级别与优先级决定。
 
-- DEV-02.1 定义了三个级别：`DEVICE_LEVEL_PRE_KERNEL`（不依赖内核对象）、
-  `DEVICE_LEVEL_POST_KERNEL`（可用 `OSInit()` 建的对象）、`DEVICE_LEVEL_APPLICATION`
-  （启动调度器之前）。
-- DEV-02.2 `device_init_level(level)` 只初始化该级别的设备，按级别内优先级从低到高执行。
-- DEV-02.3 同一设备重复初始化不产生副作用：`init` 只执行一次，再次调用返回而不重复执行。
-- DEV-02.4 初始化失败的设备不影响后续设备继续初始化。
+- DEV-02.1 定义五个级别，与 uC/OS-II 的启动顺序对应：`EARLY`、`PRE_KERNEL_1`、
+  `PRE_KERNEL_2` 在 `OSInit()` 之前；`POST_KERNEL` 在 `OSInit()` 之后；`APPLICATION`
+  在 `OSStart()` 之前。
+- DEV-02.2 某一级的执行顺序由链接顺序决定：级别先比，级别内比优先级（数值小的先执行）。
+- DEV-02.3 同一设备重复初始化不产生副作用：已初始化时 `device_init()` 返回 `-EALREADY`，
+  不重复执行 `init`。
+- DEV-02.4 一条初始化失败不影响后续条目继续执行，失败条数由 `sys_init_run_level()` 返回。
 
 ### DEV-03 gpio 子系统
 
@@ -66,24 +67,53 @@
 
 状态：已实现。
 
-不使用 devicetree，硬件实例写在 `device/board/devices.c` 的常量表里。
+不使用 devicetree，硬件实例写在 `board/devices.c` 的常量表里。
 
-- DEV-05.1 端口、引脚、有效电平只出现在 `device/board/devices.c` 与 `BSP/led.h`、`BSP/key.h`，
-  驱动源文件里不出现具体引脚号。
+- DEV-05.1 端口、引脚、有效电平只出现在 `board/` 下的文件里，`device/` 的驱动源文件不出现具体引脚号。
 - DEV-05.2 设备之间的引用用 `DEVICE_GET()` 在编译期解析，不经过运行时查找。
 
-### DEV-06 与原 BSP 共存
+### DEV-06 与原有板级代码共存（已废止）
+
+状态：已废止。
+
+本条在设备框架刚建立、`BSP/` 尚未移除时有效：当时 LED 交给设备驱动、按键仍走 `BSP/key.c`，
+要求两者引脚一致。`BSP/` 已按[DEV-09](#dev-09-板级层独立为-board) 拆成 `board/`，
+本条的验收条件不再适用。「LED 显示行为不变」与「LED 输出与按键控制同时可用」
+两条由 DEV-09 继续覆盖。
+
+### DEV-08 统一初始化引擎（core/init）
 
 状态：已实现。
 
-`BSP/` 暂时保留，LED 的输出改由 led 设备驱动，按键仍走 `BSP/key.c`；
-两者的引脚定义必须一致。
+时钟、节拍、板级端口这类不属于设备的初始化，不再写在某个函数的调用序列里。
+初始化引擎放在 `core/`，与设备模型平级，不互相绑定。
 
-- DEV-06.1 上电后 LED 的显示行为与加框架之前相同：红、蓝、红蓝同亮、全灭依次切换。
-- DEV-06.2 `BSP/led.h` 与 `device/board/devices.c` 里的引脚号和有效电平一致。
-- DEV-06.3 框架提供的 LED 输出与按键控制（模式、速度、暂停）同时可用。
+- DEV-08.1 `SYS_INIT(fn, level, prio)` 把一条初始化注册进 `.z_init_*` 段，与设备共用同一套排序。
+- DEV-08.2 `struct init_entry` 只含一个 `int (*)(void)`；设备由 `DEVICE_DEFINE()` 生成的
+  包装函数接入引擎，引擎本身不判断"这是设备还是普通函数"。
+- DEV-08.3 五个级别的起始符号都存在，且起始地址按级别递增。
+- DEV-08.4 `SYS_INIT` 的级别参数只接受 `EARLY`、`PRE_KERNEL_1`、`PRE_KERNEL_2`、
+  `POST_KERNEL`、`APPLICATION` 五个单词。
+- DEV-08.5 板级启动入口 `Board_Init()` 只负责依次跑完 `OSInit()` 之前的三级，自身不含初始化逻辑。
+- DEV-08.6 依赖方向只有 `device` → `core/init`：`core/init.h` 与 `core/init.c` 不包含
+  `device/device.h`、不使用 `struct device`、不调用 `device_init()`。
 
-证据：[运行时自检](../../tools/verify.sh)、[静态检查](../../tools/check-static.sh)。
+证据：[静态检查](../../tools/check-static.sh)。
+
+### DEV-09 板级层独立为 board/
+
+状态：已实现。
+
+`BSP/` 同时承担板级初始化、按键驱动和 LED 宏三层职责，现在拆开：与板子无关的进 `device/`，
+与这块板子绑定的进 `board/`。
+
+- DEV-09.1 端口与引脚只出现在 `board/devices.c` 与 `board/key.h`，`device/` 下不出现具体引脚号。
+- DEV-09.2 仓库里没有 `BSP/` 目录，板级代码在 `board/`。
+- DEV-09.3 按键引脚在 `board/key.h` 使用 `GPIOC`，与 `board/devices.c` 的 `GPIOC` 一致。
+- DEV-09.4 上电后 LED 的显示行为不变：红、蓝、红蓝同亮、全灭依次切换。
+- DEV-09.5 LED 输出与按键控制（模式、速度、暂停）同时可用。
+
+证据：[静态检查](../../tools/check-static.sh)、[运行时自检](../../tools/verify.sh)。
 
 ## 质量需求
 
@@ -91,8 +121,8 @@
 
 状态：已验证。
 
-- DEV-07.1 注册顺序可以在构建产物里核对：`.z_device` 段非空，设备按
-  `(level, prio)` 排列，符号地址递增。
+- DEV-07.1 设备段非空且连续：`.z_device` 段长度等于设备数乘结构体大小，
+  `__device_start` / `__device_end` 符号存在。
 - DEV-07.2 检查驱动代码里没有手写 `struct device` 字面量，所有实例都经由 `DEVICE_DEFINE()`。
 - DEV-07.3 检查驱动源文件里不出现 `GPIO_PIN_n` 与端口宏，引脚只写在配置表。
 
@@ -101,5 +131,6 @@
 ## 当前边界
 
 - 不做 devicetree、Kconfig、电源管理、设备依赖图（`deps`）、延迟初始化、运行时增删设备。
+- 没有 `device_deinit()`：设备只能初始化一次，不支持反初始化。
 - 只提供 `gpio` 与 `led` 两个子系统，串口等外设后续再加。
 - 设备 API 不保证线程安全，并发访问由调用者用 uC/OS-II 的互斥量保护。

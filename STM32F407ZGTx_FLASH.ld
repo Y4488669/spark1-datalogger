@@ -62,34 +62,51 @@ SECTIONS
     } >FLASH
 
     /* ------------------------------------------------------------------
-     * 设备段：device/ 里的 DEVICE_DEFINE() 把每个设备放进
-     *   .z_device_<级别>_P_<优先级>_<设备名>
-     * 这里按级别分段，每个级别内用三个 glob 分别匹配 1/2/3 位数的优先级，
+     * 初始化入口段：SYS_INIT() 与设备的 init entry 都放在这里。
+     * 段名格式 .z_init_<级别>_P_<优先级>_SUB_<子优先级>_，
+     * 这里按级别分段，每级内用三个 glob 分别匹配 1/2/3 位数的优先级，
      * 使字典序等于数值序（与 Zephyr 的 CREATE_OBJ_LEVEL 同一手法）。
-     * 结果是一个连续的设备数组，顺序就是初始化顺序。
+     * 级别的排列顺序必须与 device/init.h 的 enum init_level 一致。
+     * ------------------------------------------------------------------ */
+    .z_init : ALIGN(4)
+    {
+        __init_EARLY_start = .;
+        KEEP(*(SORT(.z_init_EARLY_P_?_*)));
+        KEEP(*(SORT(.z_init_EARLY_P_??_*)));
+        KEEP(*(SORT(.z_init_EARLY_P_???_*)));
+
+        __init_PRE_KERNEL_1_start = .;
+        KEEP(*(SORT(.z_init_PRE_KERNEL_1_P_?_*)));
+        KEEP(*(SORT(.z_init_PRE_KERNEL_1_P_??_*)));
+        KEEP(*(SORT(.z_init_PRE_KERNEL_1_P_???_*)));
+
+        __init_PRE_KERNEL_2_start = .;
+        KEEP(*(SORT(.z_init_PRE_KERNEL_2_P_?_*)));
+        KEEP(*(SORT(.z_init_PRE_KERNEL_2_P_??_*)));
+        KEEP(*(SORT(.z_init_PRE_KERNEL_2_P_???_*)));
+
+        __init_POST_KERNEL_start = .;
+        KEEP(*(SORT(.z_init_POST_KERNEL_P_?_*)));
+        KEEP(*(SORT(.z_init_POST_KERNEL_P_??_*)));
+        KEEP(*(SORT(.z_init_POST_KERNEL_P_???_*)));
+
+        __init_APPLICATION_start = .;
+        KEEP(*(SORT(.z_init_APPLICATION_P_?_*)));
+        KEEP(*(SORT(.z_init_APPLICATION_P_??_*)));
+        KEEP(*(SORT(.z_init_APPLICATION_P_???_*)));
+
+        __init_end = .;
+    } >FLASH
+
+    /* ------------------------------------------------------------------
+     * 设备对象段：DEVICE_DEFINE() 把每个设备放进 .z_device_<设备名>。
+     * 这里只保证它们连续成一个数组供遍历与查找，顺序不参与初始化。
+     * 初始化顺序见上面的 .z_init 段。
      * ------------------------------------------------------------------ */
     .z_device : ALIGN(4)
     {
         __device_start = .;
-
-        __device_level1_start = .;
-        KEEP(*(SORT(.z_device_1_P_?_*)));
-        KEEP(*(SORT(.z_device_1_P_??_*)));
-        KEEP(*(SORT(.z_device_1_P_???_*)));
-        __device_level1_end = .;
-
-        __device_level2_start = .;
-        KEEP(*(SORT(.z_device_2_P_?_*)));
-        KEEP(*(SORT(.z_device_2_P_??_*)));
-        KEEP(*(SORT(.z_device_2_P_???_*)));
-        __device_level2_end = .;
-
-        __device_level3_start = .;
-        KEEP(*(SORT(.z_device_3_P_?_*)));
-        KEEP(*(SORT(.z_device_3_P_??_*)));
-        KEEP(*(SORT(.z_device_3_P_???_*)));
-        __device_level3_end = .;
-
+        KEEP(*(SORT(.z_device_*)));
         __device_end = .;
     } >FLASH
 

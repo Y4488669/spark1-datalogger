@@ -76,14 +76,17 @@ AGENTS.md                  Agent 约束与任务路由
 docs/                      当前知识：需求、设计、规范、指南、决策记录
 dev/                       路线图与待处理项
 scripts/wiki/              ProjectWiki 提供的文档检查工具（勿改）
-APP/  BSP/  USER/          应用、板级、启动与中断
+app/                       应用层：任务、入口、中断、配置头
+board/                     这块板子：时钟、按键、设备实例表、HAL 配置
+core/                      基础设施：初始化引擎（SYS_INIT、级别、排序）
+device/                    设备框架（device/init）+ gpio/led 子系统
 uCOS-II/Source/            内核，保持原样
 uCOS-II/Ports/             移植层：os_cpu_a.S 等
-Drivers/                   ST CMSIS + HAL
+vendor/stm32/              ST 的 CMSIS + HAL 包（第三方，不改）
+samples/bringup_led/       对照固件：纯 HAL 点灯，排查用
 cmake/  CMakeLists.txt     构建
 .clangd                    编辑器（clangd）用的编译数据库位置
 tools/verify.sh            运行时自检
-tests/bringup_led.c        对照固件：纯 HAL 点灯，排查用
 ```
 
 文档系统由 [ProjectWiki](https://github.com/TIIEHenry/ProjectWiki) 提供。

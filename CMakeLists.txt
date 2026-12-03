@@ -47,34 +47,41 @@ set(CMAKE_C_FLAGS_RELEASE "-O2 -g")
 # ------------------------------------------------------------------ 头文件路径
 set(INCLUDE_DIRS
     ${CMAKE_SOURCE_DIR}          # 让 device/ 里的头文件用 "device/xxx.h" 限定路径引用
-    ${CMAKE_SOURCE_DIR}/USER
-    ${CMAKE_SOURCE_DIR}/APP
-    ${CMAKE_SOURCE_DIR}/BSP
+    ${CMAKE_SOURCE_DIR}/app
+    ${CMAKE_SOURCE_DIR}/board
     ${CMAKE_SOURCE_DIR}/uCOS-II/Source
     ${CMAKE_SOURCE_DIR}/uCOS-II/Ports
-    ${CMAKE_SOURCE_DIR}/Drivers/CMSIS/Include
-    ${CMAKE_SOURCE_DIR}/Drivers/CMSIS/Device/Include
-    ${CMAKE_SOURCE_DIR}/Drivers/STM32F4xx_HAL_Driver/Inc
+    ${CMAKE_SOURCE_DIR}/vendor/stm32/CMSIS/Include
+    ${CMAKE_SOURCE_DIR}/vendor/stm32/CMSIS/Device/Include
+    ${CMAKE_SOURCE_DIR}/vendor/stm32/STM32F4xx_HAL_Driver/Inc
 )
 
 # ------------------------------------------------------------------ 源文件
-# 应用 + 板级 + 中断
+# 应用层（任务、入口、中断）+ 板级
 set(APP_SOURCES
-    USER/main.c
-    USER/stm32f4xx_it.c
-    BSP/bsp.c
-    BSP/clock.c
-    BSP/led.c
-    BSP/key.c
-    APP/app.c
+    app/main.c
+    app/stm32f4xx_it.c
+    board/board.c
+    board/clock.c
+    board/key.c
+    app/app.c
 )
 
-# 设备框架：核心 + 两个子系统（gpio / led）+ 星火一号的实例配置表
+# 基础设施：初始化引擎（与设备无关）
+set(CORE_SOURCES
+    core/init.c                         # init entry 排序与分级执行
+)
+
+# 设备框架：核心 + 两个子系统（gpio / led），与具体板子无关
 set(DEVICE_SOURCES
     device/device.c                     # 框架核心
     device/gpio/gpio_stm32.c            # gpio 子系统的 STM32F4 驱动
     device/led/led_gpio.c               # led 子系统（建在 gpio 之上）
-    device/board/devices.c              # 本板实例表，相当于 Zephyr 的 devicetree
+)
+
+# 板级：实例表（相当于 Zephyr 的 devicetree），与 device/ 的驱动分开
+set(BOARD_SOURCES
+    board/devices.c
 )
 
 # uC/OS-II 内核（ucos_ii.c 是把所有 .c 合并的版本，不能和下面的一起编译）
@@ -97,26 +104,28 @@ set(UCOS_SOURCES
 
 # 启动文件 + CMSIS + HAL
 set(DRIVER_SOURCES
-    Drivers/CMSIS/Device/Source/startup_stm32f407xx.s
-    Drivers/CMSIS/Device/Source/system_stm32f4xx.c
-    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal.c
-    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_cortex.c
-    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_rcc.c
-    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_rcc_ex.c
-    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_gpio.c
-    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_pwr.c
-    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_pwr_ex.c
-    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_flash.c
-    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_flash_ex.c
-    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_dma.c
-    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_dma_ex.c
-    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_exti.c
+    vendor/stm32/CMSIS/Device/Source/startup_stm32f407xx.s
+    vendor/stm32/CMSIS/Device/Source/system_stm32f4xx.c
+    vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal.c
+    vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_cortex.c
+    vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_rcc.c
+    vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_rcc_ex.c
+    vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_gpio.c
+    vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_pwr.c
+    vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_pwr_ex.c
+    vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_flash.c
+    vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_flash_ex.c
+    vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_dma.c
+    vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_dma_ex.c
+    vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_exti.c
 )
 
 # ------------------------------------------------------------------ 可执行文件
 add_executable(${PROJECT_NAME}
     ${APP_SOURCES}
+    ${CORE_SOURCES}
     ${DEVICE_SOURCES}
+    ${BOARD_SOURCES}
     ${UCOS_SOURCES}
     ${DRIVER_SOURCES}
 )
@@ -163,18 +172,18 @@ add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
 # 不跑 uC/OS-II 的最小点灯程序，用来区分“板级/工具链问题”和“移植层问题”。
 #   cmake --build build/Debug --target bringup_led
 add_executable(bringup_led
-    tests/bringup_led.c
-    Drivers/CMSIS/Device/Source/startup_stm32f407xx.s
-    Drivers/CMSIS/Device/Source/system_stm32f4xx.c
-    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal.c
-    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_cortex.c
-    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_rcc.c
-    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_rcc_ex.c
-    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_gpio.c
-    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_pwr.c
-    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_pwr_ex.c
-    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_flash.c
-    Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_flash_ex.c
+    samples/bringup_led/bringup_led.c
+    vendor/stm32/CMSIS/Device/Source/startup_stm32f407xx.s
+    vendor/stm32/CMSIS/Device/Source/system_stm32f4xx.c
+    vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal.c
+    vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_cortex.c
+    vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_rcc.c
+    vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_rcc_ex.c
+    vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_gpio.c
+    vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_pwr.c
+    vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_pwr_ex.c
+    vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_flash.c
+    vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_flash_ex.c
 )
 target_include_directories(bringup_led PRIVATE ${INCLUDE_DIRS})
 target_compile_definitions(bringup_led PRIVATE ${MCU_DEFINES})

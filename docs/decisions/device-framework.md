@@ -2,6 +2,11 @@
 
 状态：当前有效。范围：`device/` 目录。对应需求：DEV-01、DEV-02、DEV-05。
 
+**部分被替代**：本文「只用一个输出段，不复制 Zephyr 的双段结构」一节的结论已由
+[用 init entry 段统一初始化排序](init-entry-sections.md) 替代——现在设备对象与
+init entry 分成两段，`SYS_INIT()` 与设备共用同一套排序。其余结论（链接器段注册、
+放弃静态注册表与代码生成、用 C 配置表代替 devicetree、`struct device` 字段划分）仍然有效。
+
 ## 问题与约束
 
 工程原来把 LED 与按键直接写在 `BSP/` 里：`BSP/led.h` 用宏操作 `GPIOC`/`GPIOF` 寄存器，
@@ -32,12 +37,12 @@ Zephyr 内核，全工程 `-mfloat-abi=soft`，链接脚本由本仓库自己维
 等于自己实现半个 devicetree 生成器，维护成本高于收益。
 
 **目录按子系统分层，对齐 Zephyr 的 drivers/<class>/ 结构。**
-`device/device.{h,c}` 是框架核心；每个子系统一个目录（`device/gpio/`、`device/led/`），
-子系统 API 头文件与它的驱动放在同一目录；本板实例单独放 `device/board/`，
-位置相当于 Zephyr 里由 devicetree 生成的那一层。驱动实现放在子系统目录下而不是框架根，
+`device/device.{h,c}` 与 `device/init.{h,c}` 是框架核心；每个子系统一个目录
+（`device/gpio/`、`device/led/`），子系统 API 头文件与它的驱动放在同一目录；
+本板实例放 `board/devices.c`，位置相当于 Zephyr 里由 devicetree 生成的那一层。驱动实现放在子系统目录下而不是框架根，
 是为了让"一个子系统加它的所有驱动"能整目录查看，新增外设时不必在框架根目录里翻找。
 
-**用 C 配置表代替 devicetree。** `device/board/devices.c` 里用常量表写端口、引脚、有效电平，
+**用 C 配置表代替 devicetree。** `board/devices.c` 里用常量表写端口、引脚、有效电平，
 设备之间用 `DEVICE_GET()` 在编译期取地址。这样保留了 devicetree 最关键的性质——
 硬件描述与驱动代码分离、引用在编译期解析——而不需要 dts 工具链。
 另外 `device.c` 只遍历段，不解析任何文本。
@@ -66,7 +71,7 @@ Zephyr 内核，全工程 `-mfloat-abi=soft`，链接脚本由本仓库自己维
 - 核心实现：`device/device.h`、`device/device.c`
 - 子系统：`device/gpio/`、`device/led/`
 - 链接脚本：`STM32F407ZGTx_FLASH.ld` 的 `.z_device` 段
-- 配置表：`device/board/devices.c`
+- 配置表：`board/devices.c`
 - 模块入口：[device/README.md](../../device/README.md)
 - 需求：[设备框架](../requirements/device-framework.md)
-- 使用位置：`APP/app.c` 的 LED 输出、`USER/main.c` 的分级初始化
+- 使用位置：`app/app.c` 的 LED 输出、`app/main.c` 的分级初始化

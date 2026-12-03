@@ -1,15 +1,21 @@
 /**
   ******************************************************************************
   * @file    device.h
-  * @brief   设备模型核心：设备对象、注册宏、初始化分级
+  * @brief   设备模型核心：设备对象、注册宏
   *
   *          设计参考 Zephyr 的 device 模型（zephyr/include/zephyr/device.h），
-  *          取舍见 docs/decisions/device-framework.md。
+  *          取舍见 docs/decisions/device-framework.md 与
+  *          docs/decisions/init-entry-sections.md。
   *
   *          和 Zephyr 的差异：
-  *            1. 没有 devicetree，硬件实例写在 device/devices.c 的常量表里
-  *            2. 设备和 init entry 合成一个段（.z_device_*），按 (级别, 优先级) 排序
-  *            3. 没有 PM / deps / 延迟初始化 / 运行时增删设备
+  *            1. 没有 devicetree，硬件实例写在 board/devices.c 的常量表里
+  *            2. 没有 PM / deps / 延迟初始化 / 运行时增删设备
+  *            3. 没有用户态，设备 API 就是普通函数指针
+  *
+  *          初始化顺序不在本文件里决定：DEVICE_DEFINE() 会额外生成一条 init entry，
+  *          与 SYS_INIT() 一起由链接器按 (级别, 优先级) 排好，见 core/init.h。
+  *          初始化引擎不认识本文件：它为每个设备生成一个包装函数接进引擎，
+  *          所以依赖方向只有 device → core/init 这一条。
   ******************************************************************************
   */
 
@@ -20,31 +26,23 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+#include "core/init.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-/* ---------------------------------------------------------------- 初始化级别 */
-/* 数字即排序键，必须是不带后缀的整数常量。
- * 级别与 uC/OS-II 的启动顺序对应：
- *   PRE_KERNEL  : 在 OSInit() 之前跑，只能用寄存器与 HAL，不能创建内核对象
- *   POST_KERNEL : 在 OSInit() 之后跑，可以用互斥量、信号量、任务
- *   APPLICATION : 在 OSStart() 之前跑，用于依赖前两级设备的初始化 */
-#define DEVICE_LEVEL_PRE_KERNEL      1
-#define DEVICE_LEVEL_POST_KERNEL     2
-#define DEVICE_LEVEL_APPLICATION     3
 
 /* ---------------------------------------------------------------- 结构体 */
 
 struct device;
 
-/** 设备的可变状态，放 RAM。Zephyr 里由内核写入，这里由 device_init_level() 写入 */
+/** 设备的可变状态，放 RAM。由 device_init() 写入 */
 struct device_state {
     uint8_t initialized;    /* 1 = init 已成功执行 */
     uint8_t init_res;       /* init 返回值的正值；0 表示成功 */
 };
 
-/** 驱动提供的初始化入口 */
+/** 驱动提供的生命周期入口 */
 struct device_ops {
     int (*init)(const struct device *dev);
 };
@@ -66,16 +64,15 @@ struct device {
 
 /* ---------------------------------------------------------------- 注册宏 */
 
-#define __DEVICE_STR_INNER(x) #x
-#define __DEVICE_STR(x)       __DEVICE_STR_INNER(x)
+#define __DEV_STR_INNER(x) #x
+#define __DEV_STR(x)       __DEV_STR_INNER(x)
+#define __DEV_CONCAT_INNER(a, b) a##b
+#define __DEV_CONCAT(a, b) __DEV_CONCAT_INNER(a, b)
 
-/* 段名：.z_device_<级别>_P_<优先级>_<设备名>
- * 链接脚本按 ".z_device_<级别>_P_?_*"、"_P_??_*"、"_P_???_*" 三组分别排序，
- * 让 1/2/3 位数的优先级也能按数值排。级别写单词前缀，保证级别优先于优先级。
- * level 与 prio 必须是整数常量字面量，不能带 u 后缀。 */
-#define __DEVICE_SECTION(level, prio, dev_id)                                  \
-    __attribute__((section(".z_device_" __DEVICE_STR(level) "_P_"              \
-                           __DEVICE_STR(prio) "_" __DEVICE_STR(dev_id))))
+/* 设备对象本身只按名字放进迭代段：顺序无所谓，查找与遍历用。
+ * 初始化顺序由下面的 init entry 决定。 */
+#define __DEVICE_OBJECT_SECTION(dev_id)                                         \
+    __attribute__((section(".z_device_" __DEV_STR(dev_id))))
 
 /**
   * @brief 定义一个设备
@@ -84,22 +81,32 @@ struct device {
   * @param init_fn   初始化函数，可为 NULL
   * @param data_     每实例可变数据的指针，可为 NULL
   * @param config_   每实例常量配置的指针，可为 NULL
-  * @param level     初始化级别，DEVICE_LEVEL_xxx，整数常量
-  * @param prio      级别内的优先级，越大越晚，0..999 的整数常量
+  * @param level     初始化级别单词：EARLY / PRE_KERNEL_1 / PRE_KERNEL_2 /
+  *                  POST_KERNEL / APPLICATION
+  * @param prio      级别内的优先级，0..999 的整数常量（越小越早）
   * @param api_      API vtable 指针，可为 NULL
   *
-  * 设备对象与它的 state 都用 dev_id 派生的名字，所以同一文件内可用多次。
+  * 生成三样东西：设备对象（放 .z_device_<id>）、一个把 device_init() 包成
+  * int (*)(void) 的包装函数、以及一条指向它的 init entry
+  * （放 .z_init_<级别>_P_<优先级>_SUB_0_）。这样设备与 SYS_INIT 共用一套排序，
+  * 而初始化引擎不需要知道 struct device 的存在。
   */
-#define DEVICE_DEFINE(dev_id, name_, init_fn, data_, config_, level, prio, api_) \
+#define DEVICE_DEFINE(dev_id, name_, init_fn_, data_, config_, level, prio, api_) \
     static struct device_state dev_id##_state;                                  \
-    const struct device dev_id __DEVICE_SECTION(level, prio, dev_id) = {        \
-        .name  = (name_),                                                       \
+    const struct device dev_id __DEVICE_OBJECT_SECTION(dev_id) = {              \
+        .name   = (name_),                                                      \
         .config = (config_),                                                    \
-        .api   = (api_),                                                        \
-        .state = &dev_id##_state,                                               \
-        .data  = (data_),                                                       \
-        .ops   = { .init = (init_fn) },                                         \
-    }
+        .api    = (api_),                                                       \
+        .state  = &dev_id##_state,                                              \
+        .data   = (data_),                                                      \
+        .ops    = { .init = (init_fn_) },                                       \
+    };                                                                          \
+    static int __DEV_CONCAT(__dev_init_, dev_id)(void)                          \
+    {                                                                           \
+        return device_init(&(dev_id));                                          \
+    }                                                                           \
+    INIT_ENTRY_DEFINE(__DEV_CONCAT(__init_dev_, dev_id),                        \
+                      __DEV_CONCAT(__dev_init_, dev_id), level, prio, 0)
 
 /** 在其他文件里声明一个设备，并在编译期取它的地址（不经过运行时查找） */
 #define DEVICE_DECLARE(dev_id) extern const struct device dev_id;
@@ -108,27 +115,19 @@ struct device {
 #define DEVICE_GET(dev_id) (&(dev_id))
 
 /* ---------------------------------------------------------------- 段边界 */
-/* 由链接脚本提供。遍历全部设备用 __device_start/__device_end；
- * 初始化某一级别用 __device_levelN_start/end（N = 1..3）。 */
+/* 由链接脚本提供：全部设备的一个连续数组，用于遍历与名字查找 */
 extern const struct device __device_start[];
 extern const struct device __device_end[];
-
-extern const struct device __device_level1_start[];
-extern const struct device __device_level1_end[];
-extern const struct device __device_level2_start[];
-extern const struct device __device_level2_end[];
-extern const struct device __device_level3_start[];
-extern const struct device __device_level3_end[];
 
 /* ---------------------------------------------------------------- 接口 */
 
 /**
-  * @brief 初始化某一级别的全部设备
-  * @param level DEVICE_LEVEL_PRE_KERNEL / POST_KERNEL / APPLICATION
-  * @return 该级别内初始化失败的设备数（0 表示全部成功）
-  * @note  单个设备失败不会中断后续设备；失败原因存在各设备的 state.init_res 里
+  * @brief 初始化一个设备
+  * @return 0 成功；-EALREADY 已经初始化过；失败时返回 init 的负错误码
+  * @note  通常由 init entry 调用（即 sys_init_run_level()），
+  *        也可以在运行时对未初始化的设备重试。
   */
-int device_init_level(uint8_t level);
+int device_init(const struct device *dev);
 
 /**
   * @brief 设备是否可用：init 被调用过且成功
@@ -137,7 +136,9 @@ bool device_is_ready(const struct device *dev);
 
 /**
   * @brief 按名字查找设备
-  * @return 设备指针，找不到返回 NULL
+  * @return 设备指针；名字不存在、名字为空，或设备尚未初始化成功时返回 NULL
+  * @note  与 Zephyr 的 device_get_binding() 语义一致：只返回可用的设备。
+  *        编译期已知的设备请直接用 DEVICE_GET()，不要走名字查找。
   */
 const struct device *device_get_binding(const char *name);
 

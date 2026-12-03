@@ -4,6 +4,34 @@
 
 ## 未发布
 
+### 目录结构重排
+
+- **升级注意**：`APP/` 与 `USER/` 合并为 `app/`（应用层：任务、`main.c`、中断、配置头）。
+- **升级注意**：`Drivers/` 改名为 `vendor/stm32/`，明确它是 ST 的第三方包，与自己的
+  `device/` 区分开；`vendor/**` 已加入文档检查的排除范围。
+- **升级注意**：`tests/bringup_led.c` 改名为 `samples/bringup_led/bringup_led.c`——
+  它是对照固件不是测试，`tests/` 目录已删除。
+- **升级注意**：`Drivers/` 改名后，`#include "stm32f4xx_hal.h"` 等包含路径不变
+  （靠 `-Ivendor/stm32/STM32F4xx_HAL_Driver/Inc`），但 CMake 里自定义路径的地方要同步。
+
+### 初始化机制与板级层重构
+
+- 初始化改由 init entry 段统一排序（照 Zephyr `kernel/init.c`）：`SYS_INIT()` 与设备
+  共用 `.z_init_<级别>_P_<优先级>` 段，级别为 `EARLY` / `PRE_KERNEL_1` / `PRE_KERNEL_2` /
+  `POST_KERNEL` / `APPLICATION`。加一步初始化只写一行 `SYS_INIT`，不用改调用点。
+- **升级注意**：初始化引擎在 `core/init.{h,c}`，不在 `device/` 下。它不认识 `struct device`，
+  `struct init_entry` 只含一个函数指针；设备由 `DEVICE_DEFINE()` 生成的包装函数接入。
+  代码里 `#include "device/init.h"` 要改成 `#include "core/init.h"`。
+- 级别不再写在设备对象上：设备对象只负责遍历与查找，顺序由 init entry 决定。
+- **升级注意**：`BSP/` 目录已删除，板级代码移到 `board/`（`board.c`、`clock.c`、`key.c`、
+  `devices.c`、`stm32f4xx_hal_conf.h`）。按旧路径引用会找不到文件。
+- **升级注意**：`BSP_Init()` 改名 `Board_Init()`，`SysTick_init()` 不再是公开函数，
+  `App_Init()` 已由 `POST_KERNEL` 级别的一条 init entry 取代（不再需要显式调用）。
+- **升级注意**：`BSP/led.h` 的 `LED_R()`/`LED_B()`/`LED1~3()` 宏已随文件删除，
+  LED 输出请用 `device/led.h` 的 `led_on()`/`led_off()`。
+- `device_get_binding()` 语义与 Zephyr 对齐：只返回已初始化成功的设备，
+  空名字返回 `NULL`（原先只比名字，可能返回未就绪的设备）。
+
 ### 设备框架
 
 - 新增设备模型：设备用 `DEVICE_DEFINE()` 注册到链接器段 `注册`，初始化按

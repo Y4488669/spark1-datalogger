@@ -5,8 +5,8 @@
   ******************************************************************************
   */
 
-#ifndef __CLOCK_H
-#define __CLOCK_H
+#ifndef BOARD_CLOCK_H_
+#define BOARD_CLOCK_H_
 
 #ifdef __cplusplus
 extern "C" {
@@ -21,4 +21,4 @@ void SystemClock_Config(void);
 }
 #endif
 
-#endif /* __CLOCK_H */
+#endif /* BOARD_CLOCK_H_ */

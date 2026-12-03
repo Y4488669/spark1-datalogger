@@ -7,7 +7,7 @@
 原始例程的移植层是 Keil/IAR 的 `os_cpu_a.asm`（ARM 汇编语法），本工程用
 `arm-none-eabi-gcc` + GNU as 构建，语法不兼容。同时 Cortex-M4 的向量表在启动文件里
 引用了 `PendSV_Handler`，而 uC/OS-II 的上下文切换发生在 `OS_CPU_PendSVHandler` 中。
-约束是启动文件 `Drivers/CMSIS/Device/Source/startup_stm32f407xx.s` 来自 ST 官方包，
+约束是启动文件 `vendor/stm32/CMSIS/Device/Source/startup_stm32f407xx.s` 来自 ST 官方包，
 应尽量不改，便于以后随 HAL 一起升级。
 
 ## 决定与理由
@@ -38,6 +38,6 @@
 ## 现行约束与入口
 
 - 移植层：`uCOS-II/Ports/os_cpu_a.S`
-- 启动文件：`Drivers/CMSIS/Device/Source/startup_stm32f407xx.s`
+- 启动文件：`vendor/stm32/CMSIS/Device/Source/startup_stm32f407xx.s`
 - 需求：[UOS-01 在星火一号板上运行 uC/OS-II 多任务调度](../requirements/uos-led-demo.md#uos-01-在星火一号板上运行-ucos-ii-多任务调度)
 - 设计说明：[项目概述](../overview.md#上下文切换与向量表)

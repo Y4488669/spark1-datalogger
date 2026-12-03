@@ -23,7 +23,8 @@
 
 #include "includes.h"
 
-#include "device/board/devices.h"   /* 板级设备声明：dev_led_red / dev_led_blue */
+#include "core/init.h"          /* SYS_INIT */
+#include "board/devices.h"         /* 板级设备声明：dev_led_red / dev_led_blue */
 #include "device/led/led.h"       /* led 子系统 API：led_on / led_off */
 
 /* ------------------------------------------------------------------ 编译期检查 */
@@ -79,21 +80,24 @@ static inline void Led_B(int on)
 /* ------------------------------------------------------------------ 内部函数 */
 
 /**
-  * @brief  创建任务间共享资源（互斥量），必须在创建任务之前调用
+  * @brief  创建任务间共享资源（互斥量）
+  * @note   注册在 POST_KERNEL 级：OSMutexCreate() 依赖 OSInit() 建好的事件空闲链，
+  *         所以不能放在 PRE_KERNEL 级（那样会返回 OS_ERR_PEVENT_NULL）。
   */
-void App_Init(void)
+static int app_ctrl_init(void)
 {
     INT8U err;
 
     s_ctrl_mutex = OSMutexCreate(CTRL_MUTEX_PRIO, &err);
     if (err != OS_ERR_NONE)
     {
-        /* 创建失败一般是 OS_MAX_EVENTS 不够，直接停在这里便于定位 */
-        while (1)
-        {
-        }
+        /* 创建失败一般是 OS_MAX_EVENTS 不够；返回非 0 让 sys_init_run_level() 记一笔 */
+        return -1;
     }
+    return 0;
 }
+
+SYS_INIT(app_ctrl_init, POST_KERNEL, 0);
 
 /**
   * @brief  读取控制块快照（加锁拷贝，之后不再持锁）
