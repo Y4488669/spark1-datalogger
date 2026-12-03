@@ -1,7 +1,7 @@
 # 排障手册
 
 范围：本工程在星火一号上运行时遇到的症状与处理办法。状态：当前有效。
-核对：agent:pi，2026-11-29。复核期限：2027-05-29。
+核对：agent:pi，2026-11-30。复核期限：2027-05-30。
 
 每条按症状、判断依据、处理办法写。结论都来自本工程的实测，换板子或换工具版本后要重新核对。
 
@@ -82,6 +82,40 @@ STM32_Programmer_CLI -c port=SWD mode=HotPlug -r32 <地址> <字节数>
 **处理。** `LOAD` 不对时检查 `SysTick_init()` 用的 `SystemCoreClock` 是否在
 `SystemClock_Config()` 之后才被 `SystemCoreClockUpdate()` 更新，以及 PLL 是否真的生效
 （`RCC->CFGR` 的 `SW` 与 `SWS` 为 2）。
+
+## 自检脚本报一堆失败，但固件其实正常
+
+**症状。** `tools/verify.sh`（或 `verify-bus.sh` / `verify-fpu.sh`）输出十几条 FAIL：
+`OSRunning=0`、`OSTaskCtr=0`、设备 `initialized=0`、`delay_ms` 超出范围，但板子上的
+LED 明明在闪。
+
+**判断。** 脚本是按 **ELF 里的符号地址**去读 RAM 的。如果板上烧的不是这个 ELF
+（例如上一步烧了 `bus_scan`，却拿 `spark1_ucos_ii_led.elf` 去读），读到的就是别的
+固件的内存布局——每个符号都落在错误的位置，于是"全部失败"。
+
+**处理。** 先确认板上烧的是哪个固件，再传对应的 ELF：
+
+```bash
+STM32_Programmer_CLI -c port=SWD -w build/Debug/spark1_ucos_ii_led.hex -v -rst
+./tools/verify.sh build/Debug/spark1_ucos_ii_led.elf
+```
+
+一个交叉验证的办法：读 `VTOR`(0xE000ED08) 与 `.isr_vector` 的地址，或直接读该固件
+独有的全局变量（例如 `bus_scan` 的 `g_bus_scan_done`），能判断板上到底是哪个固件。
+
+## 串口输出是乱码或丢字节
+
+**症状。** 串口收到乱码；或者日志偶发缺字符。
+
+**判断与处理。** 本项目踩过两次：
+
+1. `HAL_UART_Transmit_IT()` 只保存指针，真正发送在中断里完成。**不能把栈上局部变量的
+   地址传给它**——函数返回后中断读到的是栈垃圾，表现为整条输出乱码。要用静态缓冲。
+2. 启动下一字节前必须先判断"是否已有发送在进行"（`s_tx_busy`）。若先取走环形缓冲里的
+   字节再调 `HAL_UART_Transmit_IT()`，而它返回 `HAL_BUSY`，那个字节就永久丢失。
+
+另外，宿主机**先打开串口再复位板子**：USB CDC 没有流控，主机打开端口之前发出去的
+字节会丢。
 
 ## LED 不亮或常亮
 

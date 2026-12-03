@@ -1,7 +1,7 @@
 # 构建与烧写
 
 范围：本仓库的构建、烧写与运行时自检。状态：当前有效。
-核对：agent:pi，2026-11-29。复核期限：2027-05-29。
+核对：agent:pi，2026-11-30。复核期限：2027-05-30。
 
 环境前提是 `cmake` 3.20 以上、`ninja`、`arm-none-eabi-gcc`，以及用于烧写的
 `STM32_Programmer_CLI` 与一块接好的星火一号板。工具链不在 PATH 里时用
@@ -17,6 +17,28 @@ cmake --build --preset Debug
 
 `Release` 预设产出 `-O2` 版本。构建完成后在 `build/<预设>/` 下生成
 `spark1_ucos_ii_led.elf`、`.hex`、`.bin` 和 `bringup_led.*`（对照固件）。
+
+一次构建会产出四个固件，按用途分开：
+
+| 目标 | 用途 | 需要板子 |
+|---|---|---|
+| `spark1_ucos_ii_led` | 主固件：uC/OS-II + LED/按键演示 | 是 |
+| `bus_scan` | 扫描两条软 I²C 总线并打印，验证串口与 I²C | 是 |
+| `fpu_context` | 浮点上下文自检（两个任务跨 `OSTimeDly` 校验 float 状态） | 是 |
+| `bringup_led` | 纯 HAL 点灯的对照固件，不含 uC/OS-II | 是 |
+
+构建单个目标：`cmake --build build/Debug --target <目标名>`。
+
+**浮点模式。** 默认 `-DSPARK1_HARD_FLOAT=ON`（`-mfloat-abi=hard -mfpu=fpv4-sp-d16`），
+移植层保存 `S16-S31`。排查"是不是移植层的问题"时可以退回软件浮点对照：
+
+```bash
+cmake -B build/soft -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake \
+      -DSPARK1_HARD_FLOAT=OFF
+```
+
+硬浮点与软浮点的目标文件不能混链，**切换模式必须换构建目录**，不要在原目录里改开关。
+理由见[硬浮点决策](../decisions/hard-float-abi.md)。
 构建结束会打印 `FLASH`、`RAM`、`CCMRAM` 的占用。
 
 ## 烧写
@@ -26,6 +48,11 @@ cmake --build --preset flash          # 普通连接烧写
 cmake --build --preset flash-ur       # 复位状态下烧写，SWD 连不上时用
 cmake --build build/Debug --target probe        # 只读芯片信息，确认 SWD 通不通
 cmake --build build/Debug --target flash-bringup # 烧对照固件
+cmake --build build/Debug --target probe          # 只读芯片信息，确认 SWD 通不通
+
+# 自检固件没有对应的 flash 目标，直接用 CLI 烧：
+STM32_Programmer_CLI -c port=SWD -w build/Debug/bus_scan.hex -v -rst
+STM32_Programmer_CLI -c port=SWD -w build/Debug/fpu_context.hex -v -rst
 ```
 
 也可以直接用命令行工具：
@@ -47,6 +74,25 @@ STM32_Programmer_CLI -c port=SWD -w build/Debug/spark1_ucos_ii_led.hex -v -rst
 逐项打印实际值和期望值，全部通过时退出码为 0。它需要 `STM32_Programmer_CLI`
 和已连接的 ST-Link，因此**没有登记进 `verify`**：`verify` 只运行不依赖硬件的
 文档检查与构建。烧写后是否通过检查以本脚本的输出为准。
+
+三个自检固件对应三个脚本，都要先烧对应 ELF 再读：
+
+| 固件 | 脚本 | 看什么 |
+|---|---|---|
+| `spark1_ucos_ii_led.elf` | `./tools/verify.sh` | 时钟、节拍、内核状态、设备、LED 输出 |
+| `bus_scan.elf` | `./tools/verify-bus.sh` | 两条 I²C 总线上的器件地址 |
+| `fpu_context.elf` | `./tools/verify-fpu.sh` | 浮点上下文保存是否正确 |
+
+⚠️ 脚本用 ELF 里的符号地址去读 RAM，**必须和板上实际烧的固件一致**。用主固件的符号去读
+自检固件的内存会得到一堆看似失败的读数（`OSRunning=0`、设备未初始化等），这是读错位、
+不是固件坏了。
+
+`tools/verify.sh` 需要真板；不依赖板子的部分在 `python3 scripts/wiki/wiki.py verify --root .`
+里跑（文档检查、构建、静态检查）。
+
+串口查看（`bus_scan`、以及以后主固件的日志）：板载 ST-Link 虚拟串口
+`/dev/ttyACM0`，115200 8N1。**先开串口再复位板子**——USB CDC 没有流控，
+主机打开端口之前发出去的字节会丢。推荐 `tio /dev/ttyACM0`。
 
 对照固件 `samples/bringup_led/bringup_led.c` 不跑 uC/OS-II，只用 HAL 点灯。怀疑问题出在内核时先烧它，
 区分板级问题与移植层问题，用法见[排障手册](troubleshooting.md)。
