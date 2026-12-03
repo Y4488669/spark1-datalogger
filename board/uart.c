@@ -62,32 +62,36 @@ static void uart_kick_tx(void)
 }
 
 /** @brief 把无符号整数按进制写进临时缓冲，返回长度 */
+/**
+  * @brief 把无符号整数按 base 写成字符串，左补 pad 到 width
+  * @return 写入的字符数（不含结尾 NUL）
+  * @note  宽度上限 16：再大会写出调用者的缓冲区。
+  */
 static int fmt_unsigned(char *out, uint32_t value, uint32_t base, int width, char pad)
 {
     char tmp[16];
     int n = 0;
+    int total;
+    int i;
 
     do {
         uint32_t digit = value % base;
         tmp[n++] = (digit < 10u) ? (char)('0' + digit) : (char)('a' + (digit - 10u));
         value /= base;
-    } while (value != 0u && n < (int)sizeof(tmp));
+    } while ((value != 0u) && (n < (int)sizeof(tmp)));
 
-    while (width > n) {
-        out[width - n - 1] = pad;           /* 先占位，下面覆盖 */
-        width--;
+    if (width > 16) {
+        width = 16;
     }
+    total = (width > n) ? width : n;
 
-    /* 逆序拷贝到 out */
-    int len = 0;
-    while (n > 0) {
-        out[len++] = tmp[--n];
+    for (i = 0; i < total - n; i++) {
+        out[i] = pad;
     }
-    /* 宽度补齐：前面已按 pad 填好，这里把剩余位置补全 */
-    while (len < width) {
-        out[len++] = pad;
+    for (i = n - 1; i >= 0; i--) {
+        out[total - n + (n - 1 - i)] = tmp[i];
     }
-    return len;
+    return total;
 }
 
 static int fmt_signed(char *out, int32_t value, int width, char pad)

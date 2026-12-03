@@ -4,6 +4,19 @@
 
 ## 未发布
 
+### ICM-20608 六轴 IMU 驱动
+
+- 新增 `device/sensor/icm20608.{h,c}`：接 sensor v1（`sample_fetch` 一次突发读 14 字节，
+  `channel_get` 输出 m/s²、rad/s、°C）。量程与低通来自实例配置（加速度 4g、陀螺 500 dps、
+  `DLPF_CFG=3`、`SMPLRT_DIV=0`），WHO_AM_I 与 datasheet 不符只记录不失败。
+- `board/devices.c` 注册 `dev_icm20608`（I²C2 @0x68），级别 **PRE_KERNEL_2**：
+  它只依赖 `HAL_Delay` 与 I²C，放 `POST_KERNEL` 的话裸机自检固件初始化不到
+  （`Board_Init()` 不执行 `POST_KERNEL`）。
+- 新增 `samples/sensor_read/` 与 `tools/verify-sensor.sh`。
+- `Log_Printf` 的补零宽度修正：`%03ld` 原先只输出 `7`，重写了 `fmt_unsigned`。
+- 升级注意：`ICM20608` 设备的上板实测 WHO_AM_I 为 `0xAF`（datasheet 是 `0xAE`），
+  手上这颗不是原厂标识但读数正常。
+
 ### 串口日志、软 I²C 与 sensor 子系统
 
 - 新增串口日志：USART1（ST-Link 虚拟串口，PA9/PA10，115200 8N1），中断 + 2 KB 环形缓冲，

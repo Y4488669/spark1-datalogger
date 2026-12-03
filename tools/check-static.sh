@@ -33,6 +33,8 @@
 #   DL-01.2~04   串口日志走中断+环形缓冲、自己格式化、SYS_INIT 在 PRE_KERNEL_1
 #   DL-02.4~05   软 I²C 用 DWT 忙等、通用事务接口齐全
 #   DL-03.1~04   sensor v1 接口与整数换算，且没有 rtio/异步残留
+#   DL-04.1~07    ICM-20608 驱动：v1 入口齐、量程来自配置、只记录 WHO_AM_I 不符、
+#                 不出现 double
 #   UOS-10.4      硬浮点构建：ABI 标注 VFP、PendSV 里有 S16-S31 存取、
 #                 OSTaskStkInit 预留 16 字、EARLY 级使能 FPU
 
@@ -311,6 +313,22 @@ chk "DL-03.3 有整数换算函数" \
 chk "DL-03.4 没有 rtio/异步残留" \
     "$( { code_lines device/sensor/sensor.h; code_lines device/sensor/sensor.c; } \
         | grep -cE 'rtio|iodev|sensor_read\(' || true)" "0"
+
+echo
+echo "--- DL-04 ICM-20608 驱动 ---"
+ICM=device/sensor/icm20608.c
+chk "DL-04.1 定义了两个 v1 入口函数" \
+    "$(for f in 'static int icm20608_sample_fetch' 'static int icm20608_channel_get'; do code_lines $ICM | grep -q "$f" && echo -n y; done)" "yy"
+chk "DL-04.1 导出 sensor_driver_api" \
+    "$(code_lines $ICM | grep -c 'sensor_driver_api icm20608_api' || true)" "1"
+chk "DL-04.6 量程来自实例配置（accel/gyro/dlpf）" \
+    "$(for f in 'cfg->accel_fs' 'cfg->gyro_fs' 'cfg->dlpf_cfg'; do code_lines $ICM | grep -q -- "$f" && echo -n y; done)" "yyy"
+chk "DL-04.6 实例配置在 board/devices.c 里给出" \
+    "$(for f in 'accel_fs' 'gyro_fs' 'dlpf_cfg'; do code_lines board/devices.c | grep -q "$f" && echo -n y; done)" "yyy"
+chk "DL-04.7 WHO_AM_I 不符不返回失败" \
+    "$(code_lines $ICM | grep -c 'whoami != ICM20608_WHOAMI_EXPECTED' || true)" "0"
+chk "DL-04.x 驱动里没有 double" \
+    "$(code_lines $ICM | grep -c '\bdouble\b' || true)" "0"
 
 echo
 echo "--- UOS-10 硬浮点移植层（读源码与构建产物）---"

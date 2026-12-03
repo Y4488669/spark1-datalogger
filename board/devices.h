@@ -26,6 +26,9 @@ DEVICE_DECLARE(dev_gpioe);
 DEVICE_DECLARE(dev_i2c2);   /* PF1=SCL / PF0=SDA：AP3216C@0x1E、ICM-20608@0x68 */
 DEVICE_DECLARE(dev_i2c3);   /* PE0=SCL / PE1=SDA：AHT21@0x38 */
 
+/* 传感器（I²C 从机，走 sensor 子系统的 v1 接口） */
+DEVICE_DECLARE(dev_icm20608);   /* 六轴 IMU，I²C2 @0x68 */
+
 /* 板载 RGB LED（共阳，低电平点亮） */
 DEVICE_DECLARE(dev_led_red);
 DEVICE_DECLARE(dev_led_blue);

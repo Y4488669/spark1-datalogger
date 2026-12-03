@@ -43,11 +43,30 @@ I2C2 = `0x10`(ES8388) `0x1e`(AP3216C) `0x68`(ICM-20608)，I2C3 = `0x38`(AHT21)�
 
 满足 DL-03.1 ~ DL-03.4。
 
+### 步骤 4：ICM-20608 驱动（DL-04）
+
+- `device/sensor/icm20608.{h,c}`：sensor v1 适配（`sample_fetch` 一次突发读 14 字节，
+  `channel_get` 换算成 m/s²、rad/s、°C），量程/低通从实例配置传入
+- `board/devices.c` 注册 `dev_icm20608`（I²C2 @0x68，**PRE_KERNEL_2**，见下）
+- 新增 `samples/sensor_read` 与 `tools/verify-sensor.sh`
+
+满足 DL-04.1 ~ DL-04.7。真板实测：`|a|` 982 mg、陀螺零偏和 5.6 dps、模温 33.6 °C，
+连续读无失败。
+
+踩坑：
+1. **`Board_Init()` 只跑到 `PRE_KERNEL_2`。** 一开始把传感器注册在 `POST_KERNEL`
+   （照 Zephyr 的习惯），结果裸机自检固件里它根本初始化不到——`POST_KERNEL` 是
+   `app/main.c` 在 `OSInit()` 之后才触发的。这颗驱动只用 `HAL_Delay`、不需要内核，
+   改到 `PRE_KERNEL_2` 后就正常了。
+2. **整数开方用 `int32_t` 会算成 0。** 逐位逼近算法里有 `v <<= 2`，1e6 量级的输入
+   左移几次就溢出成负数，随后的 `v >> 30` 做符号扩展，结果恒为 0。必须用 `uint32_t`。
+3. `Log_Printf` 的补零宽度实现有错（`%03ld` 打出 `7` 而不是 `007`），已重写 `fmt_unsigned`。
+
 ## 后续阶段（未开始）
 
 | 阶段 | 内容 | 验收基准（Zephyr 侧实测） |
 |---|---|---|
-| 4 | 三个传感器驱动：ICM-20608、AP3216C、AHT21 | 读出的加速度在 1 g 附近；量程 accel 4g / gyro 500 dps；AHT21 温湿度合理 |
+| 4b | AP3216C（光照/接近）与 AHT21（温湿度）驱动 | 光照随遮挡变化；温湿度合理 |
 | 5 | 采样任务：200 Hz / 10 Hz / 1 Hz + `OSQ` 投递 | 丢样 0，实测采样间隔 5000 µs ± 抖动 |
 | 6 | 显示：FSMC 8080 + ST7789V（需补 `hal_sram.c` / `ll_fsmc.c`） | 全屏填色、画框写字 |
 | 7 | 三页界面 + 四键 + 配置持久化（内部 Flash + CRC + 双备份） | 无电脑改采样率，重启后恢复；刷屏 ≥ 30 Hz |

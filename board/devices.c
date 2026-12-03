@@ -21,6 +21,7 @@
 #include "device/gpio/gpio.h"
 #include "device/led/led.h"
 #include "device/gpio/gpio_stm32.h"   /* struct gpio_stm32_config + 驱动的 api/init */
+#include "device/sensor/icm20608.h"   /* ICM-20608 六轴 IMU */
 #include "device/led/led_gpio.h"     /* struct led_gpio_config   + 驱动的 api/init */
 #include "device/i2c/i2c_gpio.h"     /* struct i2c_gpio_config   + 驱动的 api/init */
 
@@ -106,3 +107,22 @@ DEVICE_DEFINE(dev_i2c2, "I2C2", i2c_gpio_init, NULL, &i2c2_config,
 
 DEVICE_DEFINE(dev_i2c3, "I2C3", i2c_gpio_init, NULL, &i2c3_config,
               PRE_KERNEL_1, 30, &i2c_gpio_api);
+
+/* ---------------------------------------------------------------- 传感器 */
+/* ICM-20608：I²C2 @0x68（AD0 接地）。加速度 4g、陀螺 500 dps、DLPF=3，
+ * 与 Zephyr 侧 spark1 板级 DTS 的 accel-fs=4 / gyro-fs=500 / smplrt-div=0 一致。
+ * 注册在 PRE_KERNEL_2：初始化只做 I²C 读写加 100 ms 复位等待，用 HAL_Delay
+ * （SysTick 在 PRE_KERNEL_1 级已跑），不需要内核。放 POST_KERNEL 的话裸机自检固件
+ * 就初始化不到它——Board_Init() 只跑到 PRE_KERNEL_2。 */
+static const struct icm20608_config icm20608_config = {
+    .i2c      = &dev_i2c2,
+    .addr     = 0x68,
+    .accel_fs = ICM20608_ACCEL_FS_4G,
+    .gyro_fs  = ICM20608_GYRO_FS_500DPS,
+    .dlpf_cfg = ICM20608_DLPF_CFG,
+};
+
+static struct icm20608_data icm20608_data;
+
+DEVICE_DEFINE(dev_icm20608, "ICM20608", icm20608_init, &icm20608_data,
+              &icm20608_config, PRE_KERNEL_2, 10, &icm20608_api);

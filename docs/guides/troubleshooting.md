@@ -117,6 +117,20 @@ STM32_Programmer_CLI -c port=SWD -w build/Debug/spark1_ucos_ii_led.hex -v -rst
 另外，宿主机**先打开串口再复位板子**：USB CDC 没有流控，主机打开端口之前发出去的
 字节会丢。
 
+## 裸机自检固件里设备"未就绪"
+
+**症状。** 自检固件（`bus_scan`、`sensor_read` 这类不启动 uC/OS-II 的程序）里
+`device_is_ready()` 返回 0，对应的驱动日志一行都没有；同样的代码在主固件里一切正常。
+
+**原因。** `Board_Init()` 只执行 `EARLY`、`PRE_KERNEL_1`、`PRE_KERNEL_2` 三级。
+`POST_KERNEL` 是 `app/main.c` 在 `OSInit()` 之后单独触发的一级——裸机自检固件没有那一步。
+
+**处理。** 先判断这个驱动到底需不需要内核：
+
+- 只用 `HAL_Delay()`、不调内核服务 → 注册到 `PRE_KERNEL_2`，裸机固件也能初始化；
+- 需要 `OSMutexCreate()` / `OSTimeDly()` 之类 → 只能留在 `POST_KERNEL`，
+  并且只能在主固件里用，自检固件里别引用它。
+
 ## LED 不亮或常亮
 
 **症状。** 固件在跑（`OSRunning` 为 1，`OSTime` 在涨），但 LED 没有预期变化。

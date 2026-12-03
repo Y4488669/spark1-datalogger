@@ -89,6 +89,7 @@ set(DEVICE_SOURCES
     device/i2c/i2c.c                    # i2c 子系统通用事务（reg 读写、scan）
     device/i2c/i2c_gpio.c               # 软 I²C 驱动
     device/sensor/sensor.c              # sensor 子系统（v1）单位换算
+    device/sensor/icm20608.c            # ICM-20608 六轴 IMU 驱动
 )
 
 # 板级：实例表（相当于 Zephyr 的 devicetree），与 device/ 的驱动分开
@@ -244,6 +245,35 @@ add_custom_command(TARGET fpu_context POST_BUILD
     COMMAND ${CMAKE_SIZE} $<TARGET_FILE:fpu_context>
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
     COMMENT "生成 fpu_context.hex / .bin")
+
+# ------------------------------------------------------------------ 传感器自检固件
+# 通过 sensor v1 接口读 ICM-20608，把结果写进 RAM 全局并用串口打印。
+#   cmake --build build/Debug --target sensor_read
+add_executable(sensor_read
+    samples/sensor_read/sensor_read.c
+    ${COMMON_SOURCES}
+    ${CORE_SOURCES}
+    ${DEVICE_SOURCES}
+    ${BOARD_SOURCES}
+    ${DRIVER_SOURCES}
+)
+target_include_directories(sensor_read PRIVATE ${INCLUDE_DIRS})
+target_compile_definitions(sensor_read PRIVATE ${MCU_DEFINES})
+target_compile_options(sensor_read PRIVATE -Wall -Wextra -Wno-unused-parameter
+                       -ffunction-sections -fdata-sections -fno-common)
+target_link_options(sensor_read PRIVATE
+    -T${CMAKE_SOURCE_DIR}/STM32F407ZGTx_FLASH.ld
+    -Wl,--gc-sections -Wl,-Map=$<TARGET_FILE_DIR:sensor_read>/sensor_read.map
+    -Wl,--print-memory-usage
+)
+set_target_properties(sensor_read PROPERTIES OUTPUT_NAME "sensor_read" SUFFIX ".elf"
+                      LINK_DEPENDS ${LINKER_SCRIPT})
+add_custom_command(TARGET sensor_read POST_BUILD
+    COMMAND ${CMAKE_OBJCOPY} -O ihex $<TARGET_FILE:sensor_read> sensor_read.hex
+    COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:sensor_read> sensor_read.bin
+    COMMAND ${CMAKE_SIZE} $<TARGET_FILE:sensor_read>
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+    COMMENT "生成 sensor_read.hex / .bin")
 
 # ------------------------------------------------------------------ 总线自检固件
 # 扫描两条软 I²C 总线并把结果打印到 ST-Link 虚拟串口。
