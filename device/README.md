@@ -22,11 +22,25 @@ device/
 │   ├── gpio.h                  子系统 API：gpio_pin_configure / set / get
 │   ├── gpio_stm32.h            驱动的实例配置类型 + 导出的 api/init
 │   └── gpio_stm32.c            STM32F4 驱动
-└── led/                      led 子系统
-    ├── led.h                   子系统 API：led_on / led_off
-    ├── led_gpio.h              驱动的实例配置类型 + 导出的 api/init
-    └── led_gpio.c              基于 gpio 的 led 驱动
+├── led/                      led 子系统
+│   ├── led.h                   子系统 API：led_on / led_off
+│   ├── led_gpio.h              驱动的实例配置类型 + 导出的 api/init
+│   └── led_gpio.c              基于 gpio 的 led 驱动
+├── i2c/                      i2c 子系统
+│   ├── i2c.h                   子系统 API：write / read / reg_* / burst / probe / scan
+│   ├── i2c.c                   通用事务（建在驱动的 write/read 之上）
+│   ├── i2c_gpio.h              软 I²C 驱动的实例配置类型 + 导出的 api/init
+│   └── i2c_gpio.c              位翻转驱动（开漏 + 上拉，DWT 忙等半周期）
+└── sensor/                   sensor 子系统（只做 Zephyr 的 v1）
+    ├── sensor.h                 子系统 API：sample_fetch / channel_get / sensor_value
+    ├── sensor.c                 整数单位换算（m/s²→mg、rad/s→0.1 度/秒）
+    ├── icm20608.h/.c            ICM-20608 六轴 IMU（I²C2 @0x68）
+    ├── ap3216c.h/.c             AP3216C 光照/红外/接近（I²C2 @0x1E）
+    └── aht21.h/.c               AHT21 温湿度（I²C3 @0x38）
 ```
+
+传感器驱动只实现 `sample_fetch` 与 `channel_get`，量程/低通/采样率放在实例配置里
+（`board/devices.c`）。理由与省略项见[决策](../docs/decisions/sensor-api-v1.md)。
 
 实例配置表在 `board/devices.c`，位置相当于 Zephyr 里由 devicetree 生成的那一层。
 
@@ -97,6 +111,8 @@ SYS_INIT(my_step, PRE_KERNEL_1, 15);
   各级起止符号、级别起始地址递增、时钟 → 节拍 → GPIO → LED 的顺序，
   以及驱动里没有手写设备字面量、没有引脚宏（不需要板子）
 - `tools/verify.sh`：读各设备的 `state.initialized`、各级 init entry 数量（需要板子）
+- `tools/verify-bus.sh`：读自检固件扫描到的 I²C 器件地址（需要板子）
+- `tools/verify-sensor.sh`：读三颗传感器经 sensor v1 接口得到的读数（需要板子，且要静止）
 
 ## 当前限制
 
@@ -104,3 +120,7 @@ SYS_INIT(my_step, PRE_KERNEL_1, 15);
 - 没有 `device_deinit()`，设备只能初始化一次
 - 没有电源管理、设备依赖图、延迟初始化、运行时增删设备
 - 没有 PWM，`set_brightness` 只按 0/非 0 处理
+- sensor 只有 v1，没有 `attr_set`/`attr_get`（量程不能运行时改）、没有 `trigger_set`
+  （不用数据就绪中断），也没有 v2 的 rtio 异步流式接口
+- 传感器驱动的等待用 `Delay_Ms()`（当前是 `HAL_Delay` 忙等）。等采样任务写出来要改成
+  让出 CPU 的延时，见 `board/delay.h`

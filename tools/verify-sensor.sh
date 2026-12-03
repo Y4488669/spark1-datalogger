@@ -11,6 +11,11 @@
 #   DL-04.3  静止时三轴角速度都很小（零偏在合理范围）
 #   DL-04.4  模温在读（说明 14 字节突发读的整段数据有效）
 #   DL-04.5  连续多帧无读失败
+#   DL-05.1  AP3216C 就绪且光照/红外/接近三通道都在读
+#   DL-05.2  接近量在 10 位量程内（bit15 的物体检测标志已剥掉）
+#   DL-06.1  AHT21 就绪、标定位已置
+#   DL-06.2  温度与湿度在合理范围
+#   DL-06.3  连续多帧温湿度无读失败
 #
 # 注意：板子要在**静止**状态（别晃桌子），否则 DL-04.2/04.3 会失败。
 #
@@ -90,7 +95,20 @@ chk() {
     fi
 }
 
-ready=$(rd32 "$(addr_of g_icm_ready)")
+icm_ready=$(rd32 "$(addr_of g_icm_ready)")
+ap_ready=$(rd32 "$(addr_of g_ap_ready)")
+aht_ready=$(rd32 "$(addr_of g_aht_ready)")
+ap_frames=$(rd32 "$(addr_of g_ap_frames)")
+aht_frames=$(rd32 "$(addr_of g_aht_frames)")
+ap_als=$(read_sym g_ap_als)
+ap_ir=$(read_sym g_ap_ir)
+ap_prox=$(read_sym g_ap_prox)
+ap_prox_min=$(read_sym g_ap_prox_min)
+ap_prox_max=$(read_sym g_ap_prox_max)
+aht_cal=$(read_sym g_aht_cal_ok)
+aht_t=$(read_sym g_aht_temp_mc)
+aht_h=$(read_sym g_aht_hum_mppm)
+ready=$icm_ready
 frames=$(rd32 "$(addr_of g_sensor_read_frames)")
 errors=$(rd32 "$(addr_of g_sensor_read_errors)")
 whoami=$(read_sym g_icm_whoami)
@@ -116,8 +134,37 @@ chk "模温在合理范围 (DL-04.4)" \
     "$([ -n "$temp" ] && [ "$temp" -gt 0 ] && [ "$temp" -lt 80000 ] && echo yes || echo no)" "yes"
 
 echo
+echo "------------------------------------------------------------------"
+echo " AP3216C（光照 / 红外 / 接近）"
+echo "------------------------------------------------------------------"
+chk "设备就绪 (DL-05.1)" "${ap_ready:-x}" "1"
+chk "已读到多帧 (DL-05.1)" "$([ -n "$ap_frames" ] && [ "$ap_frames" -ge 5 ] && echo yes || echo no)" "yes"
+printf "  %-38s als=%s ir=%s prox=%s\n" "三通道 (DL-05.1)" \
+    "${ap_als:-?}" "${ap_ir:-?}" "${ap_prox:-?}"
+chk "三通道至少有一个非零 (DL-05.1)" \
+    "$([ -n "$ap_als" ] && { [ "$ap_als" -ne 0 ] || [ "$ap_ir" -ne 0 ] || [ "$ap_prox" -ne 0 ]; } && echo yes || echo no)" "yes"
+chk "接近量在 10 位量程内 (DL-05.2)" \
+    "$([ -n "$ap_prox" ] && [ "$ap_prox" -ge 0 ] && [ "$ap_prox" -le 1023 ] && echo yes || echo no)" "yes"
+printf "  %-38s %s..%s\n" "观察窗口内接近量范围（遮挡自测用）" \
+    "${ap_prox_min:-?}" "${ap_prox_max:-?}"
+
+echo
+echo "------------------------------------------------------------------"
+echo " AHT21（温度 / 湿度）"
+echo "------------------------------------------------------------------"
+chk "设备就绪 (DL-06.1)" "${aht_ready:-x}" "1"
+chk "标定位已置 (DL-06.1)" "${aht_cal:-x}" "1"
+chk "已读到多帧 (DL-06.3)" "$([ -n "$aht_frames" ] && [ "$aht_frames" -ge 3 ] && echo yes || echo no)" "yes"
+printf "  %-38s %s m°C\n" "温度 (DL-06.2)" "${aht_t:-?}"
+printf "  %-38s %s ppm（100%% = 100000000）\n" "湿度 (DL-06.2)" "${aht_h:-?}"
+chk "温度在 0..60 °C (DL-06.2)" \
+    "$([ -n "$aht_t" ] && [ "$aht_t" -ge 0 ] && [ "$aht_t" -le 60000 ] && echo yes || echo no)" "yes"
+chk "湿度在 0..100 % (DL-06.2)" \
+    "$([ -n "$aht_h" ] && [ "$aht_h" -ge 0 ] && [ "$aht_h" -le 100000000 ] && echo yes || echo no)" "yes"
+
+echo
 if [ "$fail" -eq 0 ]; then
-    echo "==> ICM-20608 经 sensor v1 接口读数正常 ✅"
+    echo "==> 三颗传感器经 sensor v1 接口读数正常 ✅"
 else
     echo "==> 有 $fail 项不通过 ❌"
 fi

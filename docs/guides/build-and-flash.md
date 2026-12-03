@@ -25,7 +25,7 @@ cmake --build --preset Debug
 | `spark1_ucos_ii_led` | 主固件：uC/OS-II + LED/按键演示 | 是 |
 | `bus_scan` | 扫描两条软 I²C 总线并打印，验证串口与 I²C | 是 |
 | `fpu_context` | 浮点上下文自检（两个任务跨 `OSTimeDly` 校验 float 状态） | 是 |
-| `sensor_read` | 经 sensor v1 接口读 ICM-20608，串口打印并把读数留在 RAM | 是 |
+| `sensor_read` | 经 sensor v1 接口读三颗传感器（ICM-20608、AP3216C、AHT21），串口打印并把读数留在 RAM | 是 |
 | `bringup_led` | 纯 HAL 点灯的对照固件，不含 uC/OS-II | 是 |
 
 构建单个目标：`cmake --build build/Debug --target <目标名>`。
@@ -84,7 +84,7 @@ STM32_Programmer_CLI -c port=SWD -w build/Debug/spark1_ucos_ii_led.hex -v -rst
 | `spark1_ucos_ii_led.elf` | `./tools/verify.sh` | 时钟、节拍、内核状态、设备、LED 输出 |
 | `bus_scan.elf` | `./tools/verify-bus.sh` | 两条 I²C 总线上的器件地址 |
 | `fpu_context.elf` | `./tools/verify-fpu.sh` | 浮点上下文保存是否正确 |
-| `sensor_read.elf` | `./tools/verify-sensor.sh` | ICM-20608 读数（需板子静止） |
+| `sensor_read.elf` | `./tools/verify-sensor.sh` | 三颗传感器读数（需板子静止） |
 
 ⚠️ 脚本用 ELF 里的符号地址去读 RAM，**必须和板上实际烧的固件一致**。用主固件的符号去读
 自检固件的内存会得到一堆看似失败的读数（`OSRunning=0`、设备未初始化等），这是读错位、

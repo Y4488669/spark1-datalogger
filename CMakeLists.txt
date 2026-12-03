@@ -72,6 +72,7 @@ set(IT_SOURCES
 set(COMMON_SOURCES
     board/board.c
     board/clock.c
+    board/delay.c
     board/key.c
     board/uart.c
 )
@@ -90,6 +91,8 @@ set(DEVICE_SOURCES
     device/i2c/i2c_gpio.c               # 软 I²C 驱动
     device/sensor/sensor.c              # sensor 子系统（v1）单位换算
     device/sensor/icm20608.c            # ICM-20608 六轴 IMU 驱动
+    device/sensor/ap3216c.c             # AP3216C 光照/红外/接近驱动
+    device/sensor/aht21.c               # AHT21 温湿度驱动
 )
 
 # 板级：实例表（相当于 Zephyr 的 devicetree），与 device/ 的驱动分开

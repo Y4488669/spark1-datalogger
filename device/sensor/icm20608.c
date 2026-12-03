@@ -13,6 +13,7 @@
 
 #include "device/sensor/icm20608.h"
 
+#include "board/delay.h"                /* Delay_Ms：等器件复位/稳定 */
 #include "board/uart.h"                 /* Log_Printf，仅排障用 */
 
 /* ---------------------------------------------------------------- 灵敏度 */
@@ -33,7 +34,7 @@
 #define ICM20608_G_TO_MS2            9.80665f
 #define ICM20608_DEG_TO_RAD          0.017453292519943295f
 
-/* 复位后要等内部振荡器稳定；此时 OS 还没启动，用 HAL_Delay（SysTick 已在跑） */
+/* 复位后要等内部振荡器稳定；Delay_Ms() 现在是 HAL_Delay（SysTick 已在跑） */
 #define ICM20608_RESET_DELAY_MS      100u
 #define ICM20608_SETTLE_DELAY_MS     10u
 
@@ -106,7 +107,7 @@ int icm20608_init(const struct device *dev)
     if (err != 0) {
         return err;
     }
-    HAL_Delay(ICM20608_RESET_DELAY_MS);
+    Delay_Ms(ICM20608_RESET_DELAY_MS);
 
     /* 3. 时钟源 + 低通 + 两个量程（smplrt_div = 0 即最高输出率） */
     err = i2c_reg_write_byte(cfg->i2c, cfg->addr, ICM20608_REG_PWR_MGMT_1,
@@ -128,7 +129,7 @@ int icm20608_init(const struct device *dev)
         return err;
     }
 
-    HAL_Delay(ICM20608_SETTLE_DELAY_MS);
+    Delay_Ms(ICM20608_SETTLE_DELAY_MS);
     return 0;
 }
 

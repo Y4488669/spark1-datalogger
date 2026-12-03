@@ -35,6 +35,8 @@
 #   DL-03.1~04   sensor v1 接口与整数换算，且没有 rtio/异步残留
 #   DL-04.1~07    ICM-20608 驱动：v1 入口齐、量程来自配置、只记录 WHO_AM_I 不符、
 #                 不出现 double
+#   DL-05.4~05    AP3216C 逐寄存器读（不 burst）、剥掉 PS 标志位、输出原始计数
+#   DL-06.1~04    AHT21 有 0x71/0xBE/0xE1/0xAC 序列、整数运算、无 double
 #   UOS-10.4      硬浮点构建：ABI 标注 VFP、PendSV 里有 S16-S31 存取、
 #                 OSTaskStkInit 预留 16 字、EARLY 级使能 FPU
 
@@ -204,6 +206,12 @@ echo "--- 设备框架契约（读源码）---"
 # 本项目很多注释会写"不用 xxx""不实现 yyy"，直接 grep 会把这些说明误判成使用。
 code_lines() { grep -vE '^\s*(\*|/\*|//)' "$1" 2>/dev/null; }
 
+# 只看代码，连行尾注释一起剥掉（找"标识符有没有被真的用上"时用它）
+code_only() { sed -e 's:/\*.*\*/::' -e 's://.*::' "$1" 2>/dev/null; }
+
+# 计数比较：ge <实际> <下限> → yes/no
+ge() { [ "${1:-0}" -ge "$2" ] && echo yes || echo no; }
+
 has() {
     if [ "${1:-}" = "-F" ]; then
         grep -qF -e "$3" "$2" 2>/dev/null && echo yes || echo no
@@ -253,8 +261,14 @@ chk "DEV-05.1 驱动里没有具体引脚号" "$pin_in_driver" "0"
 chk "DEV-05.2 配置表用 DEVICE_GET 引用设备" "$(has board/devices.c 'DEVICE_GET(dev_gpiof)')" "yes"
 chk "DEV-05.2 配置表不用名字查找" "$(has board/devices.c 'device_get_binding')" "no"
 
-# DEV-09.1 引脚只写在 board/，驱动目录里没有具体引脚号
-pins_in_drivers=$(grep -rcE "GPIO_PIN_[0-9]+|1u *<< *1[0-9]" device/ 2>/dev/null | awk -F: '{s+=$2} END{print s+0}')
+# DEV-09.1 引脚只写在 board/，驱动目录里不出现端口与引脚
+#   只看端口宏与 GPIO_PIN_ 形式。驱动里 `(1u << 14)` 这类是**寄存器位域**，不是引脚，
+#   例如 AP3216C_PS_OBJECT 的 bit14，不能算违规。
+pins_in_drivers=0
+for f in $(find device -name '*.c' -o -name '*.h'); do
+    n=$(code_only "$f" | grep -cE "\bGPIO[A-K]\b|\bGPIO_PIN_[0-9]+")
+    pins_in_drivers=$((pins_in_drivers + n))
+done
 chk "DEV-09.1 device/ 里没有具体引脚号" "$pins_in_drivers" "0"
 chk "DEV-09.1 board/devices.c 有红色 LED 引脚 PF12" "$(has board/devices.c '1u << 12')" "yes"
 chk "DEV-09.1 board/devices.c 有蓝色 LED 引脚 PF11" "$(has board/devices.c '1u << 11')" "yes"
@@ -329,6 +343,33 @@ chk "DL-04.7 WHO_AM_I 不符不返回失败" \
     "$(code_lines $ICM | grep -c 'whoami != ICM20608_WHOAMI_EXPECTED' || true)" "0"
 chk "DL-04.x 驱动里没有 double" \
     "$(code_lines $ICM | grep -c '\bdouble\b' || true)" "0"
+
+echo
+echo "--- DL-05 AP3216C 驱动 ---"
+AP=device/sensor/ap3216c.c
+chk "DL-05.4 数据寄存器逐字节读，不用 burst" \
+    "$(code_lines $AP | grep -c 'i2c_burst_read' || true)" "0"
+chk "DL-05.4 逐个读 6 个数据寄存器" \
+    "$(ge "$(code_lines $AP | grep -c 'AP3216C_DATA_REGS')" 2)" "yes"
+chk "DL-05.2 剥掉 PS 的物体检测标志" \
+    "$(ge "$(code_lines $AP | grep -c 'AP3216C_PS_DATA_MASK')" 1)" "yes"
+chk "DL-05.5 输出原始计数（不做 lux 换算）" \
+    "$(code_lines $AP | grep -cE 'lux|float|double' || true)" "0"
+
+echo
+echo "--- DL-06 AHT21 驱动 ---"
+AH=device/sensor/aht21.c
+chk "DL-06.1 有状态/初始化/触发命令" \
+    "$(for f in AHT21_CMD_STATUS AHT21_CMD_INIT AHT21_CMD_TRIGGER; do code_lines $AH | grep -q "$f" && echo -n y; done)" "yyy"
+chk "DL-06.1 有 AHT10 退路命令 0xE1" \
+    "$(ge "$(code_lines $AH | grep -c 'AHT21_CMD_INIT_AHT10')" 1)" "yes"
+chk "DL-06.3 触发后有等待与忙重试" \
+    "$(for f in AHT21_MEASURE_DELAY_MS AHT21_RETRY_DELAY_MS; do code_lines $AH | grep -q "$f" && echo -n y; done)" "yy"
+chk "DL-06.4 整数运算，无 float/double" \
+    "$(code_lines $AH | grep -cE '\b(float|double)\b' || true)" "0"
+chk "驱动统一用 Delay_Ms 而不是 HAL_Delay" \
+    "$( { code_lines device/sensor/icm20608.c; code_lines $AP; code_lines $AH; } \
+        | grep -c 'HAL_Delay' || true)" "0"
 
 echo
 echo "--- UOS-10 硬浮点移植层（读源码与构建产物）---"

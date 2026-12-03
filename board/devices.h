@@ -28,6 +28,8 @@ DEVICE_DECLARE(dev_i2c3);   /* PE0=SCL / PE1=SDA：AHT21@0x38 */
 
 /* 传感器（I²C 从机，走 sensor 子系统的 v1 接口） */
 DEVICE_DECLARE(dev_icm20608);   /* 六轴 IMU，I²C2 @0x68 */
+DEVICE_DECLARE(dev_ap3216c);    /* 光照/红外/接近，I²C2 @0x1E */
+DEVICE_DECLARE(dev_aht21);      /* 温湿度，I²C3 @0x38 */
 
 /* 板载 RGB LED（共阳，低电平点亮） */
 DEVICE_DECLARE(dev_led_red);

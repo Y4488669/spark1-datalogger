@@ -22,6 +22,8 @@
 #include "device/led/led.h"
 #include "device/gpio/gpio_stm32.h"   /* struct gpio_stm32_config + 驱动的 api/init */
 #include "device/sensor/icm20608.h"   /* ICM-20608 六轴 IMU */
+#include "device/sensor/ap3216c.h"   /* AP3216C 光照/接近 */
+#include "device/sensor/aht21.h"     /* AHT21 温湿度 */
 #include "device/led/led_gpio.h"     /* struct led_gpio_config   + 驱动的 api/init */
 #include "device/i2c/i2c_gpio.h"     /* struct i2c_gpio_config   + 驱动的 api/init */
 
@@ -126,3 +128,26 @@ static struct icm20608_data icm20608_data;
 
 DEVICE_DEFINE(dev_icm20608, "ICM20608", icm20608_init, &icm20608_data,
               &icm20608_config, PRE_KERNEL_2, 10, &icm20608_api);
+
+/* AP3216C：I²C2 @0x1E（光照 / 红外 / 接近，轮询；中断脚 PG13 未用）。
+ * 初始化要等 150 ms 让第一次 ALS 转换完成。 */
+static const struct ap3216c_config ap3216c_config = {
+    .i2c  = &dev_i2c2,
+    .addr = 0x1E,
+};
+
+static struct ap3216c_data ap3216c_data;
+
+DEVICE_DEFINE(dev_ap3216c, "AP3216C", ap3216c_init, &ap3216c_data,
+              &ap3216c_config, PRE_KERNEL_2, 20, &ap3216c_api);
+
+/* AHT21：I²C3 @0x38（温湿度）。初始化要读状态、必要时发初始化命令。 */
+static const struct aht21_config aht21_config = {
+    .i2c  = &dev_i2c3,
+    .addr = 0x38,
+};
+
+static struct aht21_data aht21_data;
+
+DEVICE_DEFINE(dev_aht21, "AHT21", aht21_init, &aht21_data,
+              &aht21_config, PRE_KERNEL_2, 30, &aht21_api);

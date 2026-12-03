@@ -4,6 +4,23 @@
 
 ## 未发布
 
+### AP3216C 与 AHT21 驱动
+
+- 新增 `device/sensor/ap3216c.{h,c}`：光照/红外/接近。**逐寄存器读 6 个数据寄存器**——
+  这颗片的自动递增突发读会返回全 0 或把同一个字重复三次；接近量剥掉 bit15 的物体检测
+  标志后输出 0..1023。输出是原始计数，还没做 lux 标定。
+  真板实测：未遮挡 `als≈1100..1216 / prox≈0..12`，手盖住后 `als≈0..84 / prox` 峰值 `911`；
+  物体检测标志位实测一直为 0，判断遮挡只能看 `prox` 数值。
+- 新增 `device/sensor/aht21.{h,c}`：`0x71` 读状态 → 标定位没置时依次尝试 `0xBE`（AHT21）
+  与 `0xE1`（AHT10）→ `0xAC 33 00` 触发 → 等 90 ms → 读 7 字节，忙则再等 40 ms。
+  内部整数运算（毫摄氏度、ppm 湿度）。
+- 新增 `board/delay.{h,c}`：统一 `Delay_Ms()`。现在是 `HAL_Delay`，等采样任务写出来后
+  改成"OSRunning 则 OSTimeDly"，所有驱动不用动。
+- `board/devices.c` 注册 `dev_ap3216c`（I²C2 @0x1E，PRE_KERNEL_2/20）、
+  `dev_aht21`（I²C3 @0x38，PRE_KERNEL_2/30）。
+- `samples/sensor_read` 扩展成读三颗；`tools/verify-sensor.sh` 增加 DL-05/DL-06 检查。
+- 静态检查修正：`device/` 的引脚检查原先会把寄存器位域 `(1u << 14)` 误判成引脚。
+
 ### ICM-20608 六轴 IMU 驱动
 
 - 新增 `device/sensor/icm20608.{h,c}`：接 sensor v1（`sample_fetch` 一次突发读 14 字节，
