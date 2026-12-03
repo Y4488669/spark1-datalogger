@@ -64,11 +64,16 @@ set(APP_SOURCES
 )
 
 # 所有固件共用：中断向量处理、板级启动（Board_Init + SYS_INIT 注册）、时钟、按键
-set(COMMON_SOURCES
+# 裸机自检固件（bus_scan/bringup）不需要 uC/OS-II 的中断处理
+set(IT_SOURCES
     app/stm32f4xx_it.c
+)
+
+set(COMMON_SOURCES
     board/board.c
     board/clock.c
     board/key.c
+    board/uart.c
 )
 
 # 基础设施：初始化引擎（与设备无关）
@@ -81,6 +86,9 @@ set(DEVICE_SOURCES
     device/device.c                     # 框架核心
     device/gpio/gpio_stm32.c            # gpio 子系统的 STM32F4 驱动
     device/led/led_gpio.c               # led 子系统（建在 gpio 之上）
+    device/i2c/i2c.c                    # i2c 子系统通用事务（reg 读写、scan）
+    device/i2c/i2c_gpio.c               # 软 I²C 驱动
+    device/sensor/sensor.c              # sensor 子系统（v1）单位换算
 )
 
 # 板级：实例表（相当于 Zephyr 的 devicetree），与 device/ 的驱动分开
@@ -122,12 +130,14 @@ set(DRIVER_SOURCES
     vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_dma.c
     vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_dma_ex.c
     vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_exti.c
+    vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_uart.c
 )
 
 # ------------------------------------------------------------------ 可执行文件
 add_executable(${PROJECT_NAME}
     ${APP_SOURCES}
     ${COMMON_SOURCES}
+    ${IT_SOURCES}
     ${CORE_SOURCES}
     ${DEVICE_SOURCES}
     ${BOARD_SOURCES}
@@ -211,6 +221,7 @@ add_custom_command(TARGET bringup_led POST_BUILD
 add_executable(fpu_context
     samples/fpu_context/fpu_context.c
     ${COMMON_SOURCES}
+    ${IT_SOURCES}
     ${CORE_SOURCES}
     ${DEVICE_SOURCES}
     ${BOARD_SOURCES}
@@ -233,6 +244,34 @@ add_custom_command(TARGET fpu_context POST_BUILD
     COMMAND ${CMAKE_SIZE} $<TARGET_FILE:fpu_context>
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
     COMMENT "生成 fpu_context.hex / .bin")
+
+# ------------------------------------------------------------------ 总线自检固件
+# 扫描两条软 I²C 总线并把结果打印到 ST-Link 虚拟串口。
+#   cmake --build build/Debug --target bus_scan
+add_executable(bus_scan
+    samples/bus_scan/bus_scan.c
+    ${COMMON_SOURCES}
+    ${CORE_SOURCES}
+    ${DEVICE_SOURCES}
+    ${BOARD_SOURCES}
+    ${DRIVER_SOURCES}
+)
+target_include_directories(bus_scan PRIVATE ${INCLUDE_DIRS})
+target_compile_definitions(bus_scan PRIVATE ${MCU_DEFINES})
+target_compile_options(bus_scan PRIVATE -Wall -Wextra -Wno-unused-parameter
+                       -ffunction-sections -fdata-sections -fno-common)
+target_link_options(bus_scan PRIVATE
+    -T${LINKER_SCRIPT} --specs=nano.specs --specs=nosys.specs
+    -Wl,--gc-sections -Wl,-Map=bus_scan.map
+    -Wl,--print-memory-usage -Wl,--no-warn-rwx-segments)
+set_target_properties(bus_scan PROPERTIES OUTPUT_NAME "bus_scan" SUFFIX ".elf"
+                      LINK_DEPENDS ${LINKER_SCRIPT})
+add_custom_command(TARGET bus_scan POST_BUILD
+    COMMAND ${CMAKE_OBJCOPY} -O ihex   $<TARGET_FILE:bus_scan> bus_scan.hex
+    COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:bus_scan> bus_scan.bin
+    COMMAND ${CMAKE_SIZE} $<TARGET_FILE:bus_scan>
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+    COMMENT "生成 bus_scan.hex / .bin")
 
 # ------------------------------------------------------------------ 烧写 / 调试（ST-Link）
 # STM32CubeProgrammer CLI（ST-Link）

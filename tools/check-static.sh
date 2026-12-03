@@ -30,6 +30,9 @@
 #   DEV-08.x      SYS_INIT 与设备共用 .z_init 段，各级起止符号齐全且顺序正确
 #   DEV-08.6      core/init 不认识 struct device：依赖方向只有 device → core/init
 #   DEV-09.x      板级层是 board/：引脚只写在 board/，level 单词写对
+#   DL-01.2~04   串口日志走中断+环形缓冲、自己格式化、SYS_INIT 在 PRE_KERNEL_1
+#   DL-02.4~05   软 I²C 用 DWT 忙等、通用事务接口齐全
+#   DL-03.1~04   sensor v1 接口与整数换算，且没有 rtio/异步残留
 #   UOS-10.4      硬浮点构建：ABI 标注 VFP、PendSV 里有 S16-S31 存取、
 #                 OSTaskStkInit 预留 16 字、EARLY 级使能 FPU
 
@@ -150,6 +153,12 @@ else
     done
     chk "DEV-08.3 各级起始地址单调递增" "$mono" "yes"
 
+    # 同优先级的顺序必须由段名里的条目名决定：i2c2 应排在 i2c3 之前
+    a2=$("$NM" -n "$ELF" | awk '$3=="__init_dev_dev_i2c2"{print $1}')
+    a3=$("$NM" -n "$ELF" | awk '$3=="__init_dev_dev_i2c3"{print $1}')
+    chk "同优先级按条目名字典序（i2c2 先于 i2c3）" \
+        "$([ -n "$a2" ] && [ -n "$a3" ] && [ "$(( 0x$a2 ))" -lt "$(( 0x$a3 ))" ] && echo yes || echo no)" "yes"
+
     # 设备条目必须与设备对象一一对应（每个设备都有一条 init entry）
     ndev=$("$NM" "$ELF" | grep -c "__init_dev_")
     nwrap=$("$NM" "$ELF" | grep -c "__dev_init_")
@@ -189,6 +198,10 @@ if [ "${n:-0}" -ne 0 ]; then printf '%s\n' "$hits" | head -5 | sed 's/^/        
 
 echo
 echo "--- 设备框架契约（读源码）---"
+# 只看代码行（跳过以 * / /* / // 开头的注释行）——
+# 本项目很多注释会写"不用 xxx""不实现 yyy"，直接 grep 会把这些说明误判成使用。
+code_lines() { grep -vE '^\s*(\*|/\*|//)' "$1" 2>/dev/null; }
+
 has() {
     if [ "${1:-}" = "-F" ]; then
         grep -qF -e "$3" "$2" 2>/dev/null && echo yes || echo no
@@ -266,6 +279,38 @@ chk "device.h 单向依赖 core/init.h" "$(grep -q '#include "core/init.h"' devi
 # init_entry 只有一个函数指针（Zephyr 的 dev 字段已去掉）
 esize=$("$NM" -S "$ELF" 2>/dev/null | awk '$4=="__init_bsp_early_init"{print $2}')
 chk "init_entry 大小 = 4 字节" "$(( 0x${esize:-0} ))" "4"
+
+echo
+echo "--- DL-01 串口与日志 ---"
+chk "DL-01.2 发送走中断 (HAL_UART_Transmit_IT)" \
+    "$(code_lines board/uart.c | grep -c 'HAL_UART_Transmit_IT' || true)" "1"
+chk "DL-01.2 有环形缓冲" "$(grep -c 'UART_TX_RING_SIZE' board/uart.c || true)" "$([ "$(grep -c UART_TX_RING_SIZE board/uart.c)" -ge 2 ] && echo "$(grep -c UART_TX_RING_SIZE board/uart.c)" || echo 0)"
+chk "DL-01.2 缓冲满时丢弃并计数" "$(grep -c 's_tx_dropped++' board/uart.c || true)" "1"
+chk "DL-01.3 自带格式化（不依赖 printf）" \
+    "$(code_lines board/uart.c | grep -cE 'vsnprintf|[^_a-z]printf\(' || true)" "0"
+chk "DL-01.4 UART 注册在 PRE_KERNEL_1" \
+    "$(grep -c 'SYS_INIT(UART_Init, PRE_KERNEL_1' board/uart.c || true)" "1"
+
+echo
+echo "--- DL-02 软 I²C ---"
+chk "DL-02.4 半周期用 DWT 忙等" "$(grep -c 'DWT->CYCCNT' device/i2c/i2c_gpio.c || true)" "$([ "$(grep -c 'DWT->CYCCNT' device/i2c/i2c_gpio.c)" -ge 1 ] && echo "$(grep -c 'DWT->CYCCNT' device/i2c/i2c_gpio.c)" || echo 0)"
+chk "DL-02.4 事务里没有 OSTimeDly" \
+    "$(code_lines device/i2c/i2c_gpio.c | grep -c 'OSTimeDly' || true)" "0"
+chk "DL-02.5 提供 reg 读写/burst/probe/scan" \
+    "$(for f in i2c_reg_read_byte i2c_reg_write_byte i2c_burst_read i2c_probe i2c_scan; do grep -q "$f" device/i2c/i2c.c && echo -n y; done)" "yyyyy"
+chk "DL-02.x 开漏输出" "$(grep -c 'GPIO_OPEN_DRAIN' device/i2c/i2c_gpio.c || true)" "$([ "$(grep -c 'GPIO_OPEN_DRAIN' device/i2c/i2c_gpio.c)" -ge 1 ] && echo "$(grep -c 'GPIO_OPEN_DRAIN' device/i2c/i2c_gpio.c)" || echo 0)"
+
+echo
+echo "--- DL-03 sensor 子系统 v1 ---"
+chk "DL-03.1 有 sample_fetch / channel_get" \
+    "$(grep -cE 'sensor_sample_fetch|sensor_channel_get' device/sensor/sensor.h || true)" "$([ "$(grep -cE 'sensor_sample_fetch|sensor_channel_get' device/sensor/sensor.h)" -ge 2 ] && echo "$(grep -cE 'sensor_sample_fetch|sensor_channel_get' device/sensor/sensor.h)" || echo 0)"
+chk "DL-03.2 通道枚举含 ACCEL/GYRO/LIGHT/HUMIDITY" \
+    "$(for c in ACCEL_XYZ GYRO_XYZ LIGHT HUMIDITY; do grep -q "SENSOR_CHAN_$c" device/sensor/sensor.h && echo -n y; done)" "yyyy"
+chk "DL-03.3 有整数换算函数" \
+    "$(grep -cE 'sensor_ms2_to_mg|sensor_rads_to_ddps' device/sensor/sensor.c || true)" "$([ "$(grep -cE 'sensor_ms2_to_mg|sensor_rads_to_ddps' device/sensor/sensor.c)" -ge 2 ] && echo "$(grep -cE 'sensor_ms2_to_mg|sensor_rads_to_ddps' device/sensor/sensor.c)" || echo 0)"
+chk "DL-03.4 没有 rtio/异步残留" \
+    "$( { code_lines device/sensor/sensor.h; code_lines device/sensor/sensor.c; } \
+        | grep -cE 'rtio|iodev|sensor_read\(' || true)" "0"
 
 echo
 echo "--- UOS-10 硬浮点移植层（读源码与构建产物）---"

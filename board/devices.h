@@ -21,6 +21,11 @@ extern "C" {
 DEVICE_DECLARE(dev_gpiof);
 DEVICE_DECLARE(dev_gpioc);
 
+/* 软 I²C 总线 */
+DEVICE_DECLARE(dev_gpioe);
+DEVICE_DECLARE(dev_i2c2);   /* PF1=SCL / PF0=SDA：AP3216C@0x1E、ICM-20608@0x68 */
+DEVICE_DECLARE(dev_i2c3);   /* PE0=SCL / PE1=SDA：AHT21@0x38 */
+
 /* 板载 RGB LED（共阳，低电平点亮） */
 DEVICE_DECLARE(dev_led_red);
 DEVICE_DECLARE(dev_led_blue);

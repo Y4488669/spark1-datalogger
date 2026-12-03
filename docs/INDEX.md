@@ -3,12 +3,14 @@
 | 什么时候读 | 正文 |
 |---|---|
 | 确认目标、边界、约束与整体设计 | [项目概述](overview.md) |
-| 查需求条目、状态与验收条件 | [需求](requirements/uos-led-demo.md) |
+| 查 LED/按键/框架的需求条目 | [需求](requirements/uos-led-demo.md) |
+| 查数据记录仪的需求与验收 | [数据记录仪需求](requirements/datalogger.md) |
 | 准备修改代码、验证和交接 | [开发规范](standards/development.md) |
 | 构建、烧写到板子、跑运行时自检 | [构建与烧写](guides/build-and-flash.md) |
 | 程序不跑、调试器连不上、任务卡死 | [排障手册](guides/troubleshooting.md) |
 | 理解为什么用硬件浮点、移植层怎么保存 FPU | [硬浮点决策](decisions/hard-float-abi.md) |
 | 理解移植层与向量表的绑定方式 | [移植层与向量表决策](decisions/port-and-vector-table.md) |
+| 理解 sensor 为什么只做 v1 | [sensor API 决策](decisions/sensor-api-v1.md) |
 
 | 什么时候读 | 正文 |
 |---|---|

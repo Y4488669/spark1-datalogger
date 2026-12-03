@@ -58,12 +58,16 @@ struct init_entry {
 #define __INIT_CAT_INNER(a, b) a##b
 #define __INIT_CAT(a, b) __INIT_CAT_INNER(a, b)
 
-/* 段名：.z_init_<级别单词>_P_<优先级>_SUB_<子优先级>_
+/* 段名：.z_init_<级别单词>_P_<优先级>_SUB_<子优先级>_<条目名>
  * 级别用单词（EARLY、PRE_KERNEL_1 …），链接脚本按每级的 _P_?_ / _P_??_ / _P_???_
- * 三组 glob 分别排序，让 1/2/3 位数的优先级也按数值排。 */
-#define __INIT_ENTRY_SECTION(level, prio, sub_prio)                             \
+ * 三组 glob 分别排序，让 1/2/3 位数的优先级也按数值排。
+ *
+ * 条目名必须进段名：否则同一 (级别, 优先级) 的所有条目段名完全相同，
+ * 链接器对同名输入段保持"链接顺序"，顺序就变成由源文件顺序与链接顺序决定，
+ * 与"优先级相同则按名字排序"的约定不符（i2c2/i2c3 曾经因此反序）。 */
+#define __INIT_ENTRY_SECTION(level, prio, sub_prio, name)                       \
     __attribute__((section(".z_init_" __INIT_STR(level) "_P_" __INIT_STR(prio)  \
-                           "_SUB_" __INIT_STR(sub_prio) "_")))
+                           "_SUB_" __INIT_STR(sub_prio) "_" __INIT_STR(name))))
 
 /**
   * @brief 定义一条 init entry（内部用，公开入口是 SYS_INIT 与 DEVICE_DEFINE）
@@ -75,7 +79,7 @@ struct init_entry {
   */
 #define INIT_ENTRY_DEFINE(entry, fn_, level, prio, sub)                         \
     static const struct init_entry __attribute__((used))                        \
-        __INIT_ENTRY_SECTION(level, prio, sub) (entry) = {                      \
+        __INIT_ENTRY_SECTION(level, prio, sub, entry) (entry) = {               \
             .init_fn = (fn_),                                                   \
         }
 

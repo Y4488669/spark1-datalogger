@@ -4,6 +4,23 @@
 
 ## 未发布
 
+### 串口日志、软 I²C 与 sensor 子系统
+
+- 新增串口日志：USART1（ST-Link 虚拟串口，PA9/PA10，115200 8N1），中断 + 2 KB 环形缓冲，
+  `Log_Printf()` 只做格式化与入队，缓冲满则丢弃计数，不阻塞调用者。
+  初始化注册在 `PRE_KERNEL_1` 级，`OSInit()` 之前即可打印。
+- 新增 `i2c` 子系统与软（位翻转）I²C 驱动：`dev_i2c2`（PF1/PF0）与 `dev_i2c3`（PE0/PE1），
+  100 kHz，开漏 + 上拉，半周期用 DWT 忙等（事务期间不让出 CPU）。
+  提供 `i2c_reg_read_byte`/`i2c_reg_write_byte`/`i2c_burst_read`/`i2c_probe`/`i2c_scan`。
+- 新增 `sensor` 子系统（只做 Zephyr 的 v1：`sensor_sample_fetch` + `sensor_channel_get`），
+  含 `struct sensor_value` 与整数单位换算（m/s²→mg、rad/s→0.1 度/秒）。
+- `gpio` 子系统新增 `GPIO_OPEN_DRAIN` 标志，STM32 驱动映射到 `GPIO_MODE_OUTPUT_OD`。
+- 新增 `samples/bus_scan/` 与 `tools/verify-bus.sh`：扫描两条 I²C 总线并打印，
+  真板实测 I2C2 = `0x10 0x1e 0x68`、I2C3 = `0x38`。
+- 升级注意：`vendor` 补了 `stm32f4xx_hal_uart.c`，`board/stm32f4xx_hal_conf.h` 打开了
+  `HAL_UART_MODULE_ENABLED`；`CMakeLists.txt` 把 `app/stm32f4xx_it.c` 拆成 `IT_SOURCES`，
+  裸机自检固件（`bus_scan`、`bringup_led`）不再链接 uC/OS-II。
+
 ### 改用硬件浮点
 
 - 编译选项从 `-mfloat-abi=soft` 改为 `-mfloat-abi=hard -mfpu=fpv4-sp-d16`；

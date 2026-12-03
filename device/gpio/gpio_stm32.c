@@ -28,7 +28,11 @@ static int gpio_stm32_configure(const struct device *dev, gpio_pin_t pin,
     }
 
     init.Pin   = (uint16_t)pin;
-    init.Mode  = ((flags & GPIO_OUTPUT) != 0u) ? GPIO_MODE_OUTPUT_PP : GPIO_MODE_INPUT;
+    if ((flags & GPIO_OUTPUT) != 0u) {
+        init.Mode = ((flags & GPIO_OPEN_DRAIN) != 0u) ? GPIO_MODE_OUTPUT_OD : GPIO_MODE_OUTPUT_PP;
+    } else {
+        init.Mode = GPIO_MODE_INPUT;
+    }
     init.Pull  = ((flags & GPIO_PULL_UP) != 0u)      ? GPIO_PULLUP
                : ((flags & GPIO_PULL_DOWN) != 0u)    ? GPIO_PULLDOWN
                                                      : GPIO_NOPULL;

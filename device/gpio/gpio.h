@@ -26,6 +26,9 @@ typedef uint32_t gpio_flags_t;
 #define GPIO_INPUT              (0u << 0)
 #define GPIO_OUTPUT             (1u << 0)
 
+/** 输出类型：默认推挽，置此位改开漏（软 I²C 用，写 1 = 释放总线） */
+#define GPIO_OPEN_DRAIN         (1u << 3)
+
 /** 上下拉：最多选一个 */
 #define GPIO_PULL_NONE          (0u << 4)
 #define GPIO_PULL_UP            (1u << 4)
