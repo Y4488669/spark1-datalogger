@@ -69,7 +69,8 @@
     ],
     "tests": [
       "tools/verify.sh",
-      "tools/check-static.sh"
+      "tools/check-static.sh",
+      "tools/verify-fpu.sh"
     ]
   },
   "verification": {

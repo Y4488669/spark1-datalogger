@@ -25,6 +25,26 @@
 
 /* ---------------------------------------------------------------- 各步骤 */
 
+#if defined(__ARM_FP)
+/**
+  * @brief 使能 FPU 与懒惰压栈
+  * @note  CPACR 的 CP10/CP11 由 CMSIS 的 SystemInit() 在 __FPU_USED=1 时置位，
+  *        这里再显式置一次（不依赖启动文件的编译配置），并明确打开
+  *        FPCCR.ASPEN / LSPEN：异常入栈时自动保存浮点帧，出栈前不真正复制，
+  *        由硬件在第一次访问时再补（懒惰压栈）。
+  */
+static int board_fpu_init(void)
+{
+    SCB->CPACR |= (0xFuL << 20);            /* CP10/CP11 全访问 */
+    __DSB();
+    __ISB();
+    FPU->FPCCR |= (1uL << 31) | (1uL << 30); /* ASPEN | LSPEN */
+    return 0;
+}
+
+SYS_INIT(board_fpu_init, EARLY, 0);
+#endif
+
 /** @brief HAL 基础初始化：NVIC 优先级分组 4、FLASH 预取、SysTick 1ms 初值 */
 static int bsp_early_init(void)
 {

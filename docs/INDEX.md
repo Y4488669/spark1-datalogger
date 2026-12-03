@@ -7,7 +7,7 @@
 | 准备修改代码、验证和交接 | [开发规范](standards/development.md) |
 | 构建、烧写到板子、跑运行时自检 | [构建与烧写](guides/build-and-flash.md) |
 | 程序不跑、调试器连不上、任务卡死 | [排障手册](guides/troubleshooting.md) |
-| 理解为什么用软浮点 | [软浮点决策](decisions/soft-float-abi.md) |
+| 理解为什么用硬件浮点、移植层怎么保存 FPU | [硬浮点决策](decisions/hard-float-abi.md) |
 | 理解移植层与向量表的绑定方式 | [移植层与向量表决策](decisions/port-and-vector-table.md) |
 
 | 什么时候读 | 正文 |

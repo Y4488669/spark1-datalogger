@@ -4,6 +4,20 @@
 
 ## 未发布
 
+### 改用硬件浮点
+
+- 编译选项从 `-mfloat-abi=soft` 改为 `-mfloat-abi=hard -mfpu=fpv4-sp-d16`；
+  移植层 PendSV 现在保存/恢复 `S16-S31`，`OSTaskStkInit` 为每个任务预留那 16 字，
+  `board/board.c` 在 `EARLY` 级使能 FPU 与懒惰压栈。
+- 任务栈帧从 16 字涨到 34 字（约 +72 字节/任务），每次切换多 16 次 VFP 存取。
+- **升级注意**：硬浮点与软浮点固件不能混链，切换后必须删掉旧构建目录重新配置：
+  `rm -rf build/Debug && cmake --preset Debug`。
+- **升级注意**：任务代码里不要用 `double`——`fpv4-sp-d16` 只有单精度，且 `double`
+  会破坏移植层保持的 8 字节栈对齐假设。
+- 新增 `-DSPARK1_HARD_FLOAT=OFF` 可退回软件浮点（用于排查移植层问题）。
+- 新增 `samples/fpu_context/` 与 `tools/verify-fpu.sh`：两个任务各维护 8 个浮点状态，
+  跨 `OSTimeDly` 往返后校验和必须不变，用来在真板上证明浮点上下文保存正确。
+
 ### 目录结构重排
 
 - **升级注意**：`APP/` 与 `USER/` 合并为 `app/`（应用层：任务、`main.c`、中断、配置头）。

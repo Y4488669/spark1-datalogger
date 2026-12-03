@@ -52,11 +52,22 @@ set(CMAKE_AR             "${ARM_TOOLCHAIN_DIR}/arm-none-eabi-ar")
 set(CMAKE_RANLIB         "${ARM_TOOLCHAIN_DIR}/arm-none-eabi-ranlib")
 
 # ---------------------------------------------------------------- CPU 参数
-# -mfloat-abi=soft：不使用硬件 FPU。
-#   uC/OS-II 的 CM3/M4 移植层只保存 R4-R11，不保存 FPU 的 S16-S31，
-#   所以必须保证任何任务都不会有 VFP 寄存器跨越上下文切换。
-#   全部用软件浮点就绝对安全（LED 例程本身也不用浮点）。
-set(CPU_FLAGS "-mcpu=cortex-m4 -mthumb -mfloat-abi=soft")
+# SPARK1_HARD_FLOAT=ON（默认）：使用硬件 FPU，-mfloat-abi=hard。
+#   uC/OS-II/Ports/os_cpu_a.S 的 PendSV 保存/恢复 S16-S31，OSTaskStkInit 预留那 16 字，
+#   board/board.c 在 EARLY 级使能 FPU 与懒惰压栈。理由与验证方式见
+#   docs/decisions/hard-float-abi.md。
+#
+# SPARK1_HARD_FLOAT=OFF：退回软件浮点，用于排查移植层问题时对照。
+#   两个模式共用同一份移植层源码，靠编译器预定义宏 __ARM_FP 区分。
+set(SPARK1_HARD_FLOAT ON CACHE BOOL "使用硬件 FPU（需要保存 S16-S31 的移植层）")
+
+if(SPARK1_HARD_FLOAT)
+    set(CPU_FLAGS "-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16")
+else()
+    set(CPU_FLAGS "-mcpu=cortex-m4 -mthumb -mfloat-abi=soft")
+endif()
+
+message(STATUS "FPU 硬浮点=${SPARK1_HARD_FLOAT}")
 
 set(CMAKE_C_FLAGS_INIT   "${CPU_FLAGS} -std=gnu11")
 set(CMAKE_ASM_FLAGS_INIT "${CPU_FLAGS}")

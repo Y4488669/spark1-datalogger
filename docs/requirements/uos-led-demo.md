@@ -92,6 +92,29 @@ LED 是共阳接法，低电平点亮。输出由 `led_mode_t` 决定，步进�
 
 证据：[静态检查](../../tools/check-static.sh)与[变更记录](../../CHANGELOG.md)。
 
+### UOS-10 移植层保存浮点上下文
+
+状态：已验证。
+
+改用硬件浮点（`-mfloat-abi=hard -mfpu=fpv4-sp-d16`），移植层必须保存 VFP 的
+callee-saved 寄存器，否则任务间的浮点值会互相污染。理由与代价见
+[硬浮点决策](../decisions/hard-float-abi.md)。
+
+- UOS-10.1 两个任务各自维护 8 个浮点状态，跨 `OSTimeDly` 往返后校验和为 0 失败。
+- UOS-10.2 两个任务各跑满 1000 轮后自检标志为 1。
+- UOS-10.3 两个任务的校验和互不相同，说明各自的浮点状态没有被对方覆盖。
+- UOS-10.4 构建产物的 ABI 标注 `Tag_ABI_VFP_args: VFP registers`，PendSV 含
+  `vstmdb/vldmia s16-s31`，`OSTaskStkInit` 为每个任务预留 16 字。
+- UOS-10.5 把 `SPARK1_HARD_FLOAT` 置 OFF 能退回软件浮点构建，且移植层源码不变。
+
+证据：[静态检查](../../tools/check-static.sh)（构建期）与
+[浮点上下文自检](../../samples/fpu_context/fpu_context.c)（真板，`tools/verify-fpu.sh`）。
+真板实测 2026-11-30，星火一号，ST-Link `066AFF3035`：烧 `fpu_context` 后 `g_fpu_fail = 0`、
+`g_fpu_pass = 1`，两个任务分别跑 8013 / 8031 轮，静置 8 秒后到 103003 / 103027 轮仍为 0 失败；
+两个任务校验和为 `2126512128` 与 `393216`，互不相同。烧回主固件后 `tools/verify.sh` 全过
+（`OSRunning=1`、`OSTaskCtr=4`、LED 四种状态循环、四个设备 `initialized=1`），
+`FPCCR = 0xC0000000` 说明 ASPEN/LSPEN 已置位。
+
 ## 质量需求
 
 ### UOS-07 运行时自检给出可核对的实际值
@@ -107,6 +130,5 @@ LED 是共阳接法，低电平点亮。输出由 `led_mode_t` 决定，步进�
 
 ## 当前边界
 
-- 不支持硬件浮点上下文。
 - 不提供单元测试；验证依赖构建、文档检查和接线板子的自检脚本。
 - 不覆盖星火一号的 LCD、Flash、网络等其他板载外设。

@@ -15,9 +15,11 @@
   按任务检索历史，不把历史正文直接当作当前规范。
 - **`uCOS-II/Source/` 是 Micrium 内核，不改。** 适配板子只动 `uCOS-II/Ports/`、`board/`、
   `device/`、`app/` 与构建脚本。确实要改内核时先改需求条目 UOS-06 并说明理由。
-- **全工程 `-mfloat-abi=soft`。** 本移植层只保存 R4-R11，不保存 FPU 的 S16-S31。
-  改成硬件浮点必须同时换保存 FPU 现场的移植层，只改编译选项会产生随机错误。
-  理由见 [软浮点决策](docs/decisions/soft-float-abi.md)。
+- **全工程 `-mfloat-abi=hard -mfpu=fpv4-sp-d16`，移植层保存 S16-S31。** 编译选项与
+  移植层是一对：PendSV 无条件保存/恢复 `S16-S31`，`OSTaskStkInit` 必须为每个任务预留
+  那 16 字并写好初始 `EXC_RETURN`（0xFFFFFFFD），软件帧还要带一个对齐字。只改其中一处
+  会得到能编译、一上板就崩的固件。任务代码里不用 `double`。
+  理由与验证方式见 [硬浮点决策](docs/decisions/hard-float-abi.md)。
 - **默认数值只写在配置头。** 任务优先级与栈大小在 `app/app_cfg.h`，内核开关在 `app/os_cfg.h`，
   编译选项在 `cmake/arm-none-eabi.cmake`；不要在调用处写死。
 - **互斥量的 PIP 必须比所有使用它的任务优先级高（数值更小）**（现为 3，用户任务用 4、5）。

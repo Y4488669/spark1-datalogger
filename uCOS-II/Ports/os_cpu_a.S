@@ -16,17 +16,41 @@
 * Toolchain : GNU arm-none-eabi-gcc (GAS syntax)
 *
 * Note(s)   : 1) This file is the GNU as translation of the original IAR/Keil
-*                OS_CPU_A.ASM shipped by Micrium. Semantics are unchanged.
-*                The original file is kept as os_cpu_a_keil_reference.asm.
-*             2) FPU is NOT saved/restored by this port (it is the plain
-*                Cortex-M3/M4 port, no S16-S31 handling). The project must be
-*                compiled with -mfloat-abi=soft so that no VFP register is
-*                ever live across a context switch.
+*                OS_CPU_A.ASM shipped by Micrium.
+*             2) 浮点上下文：编译选项决定是否需要保存 VFP 寄存器。
+*                -mfloat-abi=hard（__ARM_FP 已定义）时，软件帧里固定保存 S16-S31。
+*                S0-S15 与 FPSCR 由硬件在异常入栈时自动保存（见下面 PendSV 的说明）。
+*
+* --------------------------------------------------------------------------------------------------------
+* 每个任务栈的布局（低地址在上，栈向低地址生长）：
+*
+*   -mfloat-abi=hard 时：
+*       [ R4-R11  :  8 字 ]   ← 本文件的 PendSV 保存/恢复（最低地址）
+*       [ EXC_RETURN : 1 字]  ← 该任务自己的 EXC_RETURN，恢复时装回 LR
+*       [ 对齐字   :  1 字 ]  ← 让软件帧为偶数个字，保持 8 字节栈对齐（AAPCS 要求）
+*       [ S16-S31 : 16 字 ]   ← 本文件的 PendSV 保存/恢复（callee-saved 的 VFP 寄存器）
+*       ---- 以下为硬件异常帧 ----
+*       [ R0 R1 R2 R3 R12 LR PC xPSR : 8 字 ]
+*       [ S0-S15 + FPSCR + 保留 : 18 字 ]  ← 仅当该任务的 EXC_RETURN.FTYPE=0（用过浮点）
+*
+*   保存顺序：vstmdb {s16-s31} → 预留对齐字 → stmdb {r4-r11, lr}
+*   恢复顺序：ldmia {r4-r11, lr} → 跳过对齐字 → vldmia {s16-s31}（与保存对称）
+*
+*   -mfloat-abi=soft 时没有 S16-S31 那 16 字，其余相同。
+*
+* 为什么固定保存 S16-S31、不判断 EXC_RETURN.FTYPE：
+*   判断分支需要在"还不知道 incoming 任务帧里有没有 S16-S31 区"的情况下先定位 R4-R11，
+*   容易写错且在无板环境下无法验证。固定布局没有分支，代价只是每个任务 64 字节栈、
+*   每次切换多 16 次 VFP 存取（约 100 ns @168MHz）。
 ********************************************************************************************************/
 
     .syntax unified
     .cpu    cortex-m4
+#if defined(__ARM_FP)
+    .fpu    fpv4-sp-d16
+#else
     .fpu    softvfp
+#endif
     .thumb
 
 /* ****************************************************************************************************
@@ -70,14 +94,7 @@ OS_CPU_SR_Restore:
 *                                          START MULTITASKING
 *                                       void OSStartHighRdy(void)
 *
-*  Note(s) : 1) This function triggers a PendSV exception (essentially, causes a context switch) to
-*               cause the first task to start.
-*            2) OSStartHighRdy() MUST:
-*               a) Setup PendSV exception priority to lowest;
-*               b) Set initial PSP to 0, to tell context switcher this is first run;
-*               c) Set OSRunning to TRUE;
-*               d) Trigger PendSV exception;
-*               e) Enable interrupts (tasks will run with interrupts enabled).
+*  Note(s) : 1) 触发 PendSV，让第一次上下文切换走与后续完全相同的代码路径。
 ***************************************************************************************************** */
     .global OSStartHighRdy
     .type   OSStartHighRdy, %function
@@ -87,14 +104,14 @@ OSStartHighRdy:
     ldr     r1, =NVIC_PENDSV_PRI
     strb    r1, [r0]
 
-    movs    r0, #0                          /* Set the PSP to 0 for initial context switch call  */
+    movs    r0, #0                          /* PSP = 0 告诉 PendSV 这是第一次切换                 */
     msr     psp, r0
 
     ldr     r0, =OSRunning                  /* OSRunning = TRUE                                  */
     movs    r1, #1
     strb    r1, [r0]
 
-    ldr     r0, =NVIC_INT_CTRL              /* Trigger the PendSV exception (causes ctx switch)   */
+    ldr     r0, =NVIC_INT_CTRL              /* Trigger the PendSV exception                      */
     ldr     r1, =NVIC_PENDSVSET
     str     r1, [r0]
 
@@ -107,9 +124,6 @@ OSStartHang:
 /* ****************************************************************************************************
 *                               PERFORM A CONTEXT SWITCH (From task level)
 *                                           void OSCtxSw(void)
-*
-*  Note(s) : 1) OSCtxSw() is called when OS wants to perform a task context switch. This function
-*               triggers the PendSV exception which is where the real work is done.
 ***************************************************************************************************** */
     .global OSCtxSw
     .type   OSCtxSw, %function
@@ -124,10 +138,6 @@ OSCtxSw:
 /* ****************************************************************************************************
 *                             PERFORM A CONTEXT SWITCH (From interrupt level)
 *                                         void OSIntCtxSw(void)
-*
-*  Note(s) : 1) OSIntCtxSw() is called by OSIntExit() when it determines a context switch is needed as
-*               the result of an interrupt. This function simply triggers a PendSV exception which
-*               will be handled when there are no more interrupts active and interrupts are enabled.
 ***************************************************************************************************** */
     .global OSIntCtxSw
     .type   OSIntCtxSw, %function
@@ -143,17 +153,10 @@ OSIntCtxSw:
 *                                         HANDLE PendSV EXCEPTION
 *                                     void OS_CPU_PendSVHandler(void)
 *
-*  Note(s) : 1) Pseudo-code is:
-*               a) Get the process SP, if 0 then skip (goto d) the saving part (first context switch);
-*               b) Save remaining regs r4-r11 on process stack;
-*               c) Save the process SP in its TCB, OSTCBCur->OSTCBStkPtr = SP;
-*               d) Call OSTaskSwHook();
-*               e) OSPrioCur   = OSPrioHighRdy;
-*               f) OSTCBCur    = OSTCBHighRdy;
-*               g) SP          = OSTCBHighRdy->OSTCBStkPtr;
-*               h) Restore R4-R11 from new process stack;
-*               i) Perform exception return which will restore remaining context.
-*            2) The CPU has already auto-saved xPSR, PC, LR, R12, R0-R3 on the process stack.
+*  Note(s) : 1) 保存顺序（栈向低地址长）：S16-S31 → R4-R11 → EXC_RETURN → 对齐字
+*             2) 恢复顺序相反；EXC_RETURN 从帧里取，所以浮点任务与非浮点任务可以混跑：
+*                FTYPE=0 的任务硬件帧含 S0-S15/FPSCR，FTYPE=1 的不含，由各自的 EXC_RETURN 决定。
+*             3) 硬件已经在入栈时保存了 xPSR/PC/LR/R12/R0-R3，以及（必要时）S0-S15/FPSCR。
 ***************************************************************************************************** */
     .global OS_CPU_PendSVHandler
     .type   OS_CPU_PendSVHandler, %function
@@ -161,39 +164,43 @@ OSIntCtxSw:
 OS_CPU_PendSVHandler:
     cpsid   i                               /* Prevent interruption during context switch        */
     mrs     r0, psp                         /* PSP is process stack pointer                      */
-    cbz     r0, PendSV_nosave               /* Skip register save the first time                 */
+    cbz     r0, PendSV_restore              /* 第一次切换：没有内容要保存                         */
 
-    subs    r0, r0, #0x20                   /* Save remaining regs r4-r11 on process stack       */
-    stm     r0, {r4-r11}
+#if defined(__ARM_FP)
+    vstmdb  r0!, {s16-s31}                  /* 固定保存 callee-saved 的 VFP 寄存器               */
+#endif
+    subs    r0, r0, #4                      /* 对齐字（保持软件帧为偶数个字）                     */
+    stmdb   r0!, {r4-r11, lr}               /* 软件帧：R4-R11 + EXC_RETURN                       */
 
-    ldr     r1, =OSTCBCur                   /* OSTCBCur->OSTCBStkPtr = SP;                       */
+    ldr     r1, =OSTCBCur                   /* OSTCBCur->OSTCBStkPtr = SP                        */
     ldr     r1, [r1]
-    str     r0, [r1]                        /* R0 is SP of process being switched out            */
+    str     r0, [r1]
 
-                                            /* At this point, entire context of process is saved */
-PendSV_nosave:
-    push    {lr}                            /* Save LR exc_return value                          */
+PendSV_restore:
+    push    {lr}                            /* 保护当前 EXC_RETURN 不被 hook 破坏                 */
     ldr     r0, =OSTaskSwHook               /* OSTaskSwHook();                                   */
     blx     r0
     pop     {lr}
 
-    ldr     r0, =OSPrioCur                  /* OSPrioCur = OSPrioHighRdy;                        */
+    ldr     r0, =OSPrioCur                  /* OSPrioCur = OSPrioHighRdy                         */
     ldr     r1, =OSPrioHighRdy
     ldrb    r2, [r1]
     strb    r2, [r0]
 
-    ldr     r0, =OSTCBCur                   /* OSTCBCur  = OSTCBHighRdy;                         */
+    ldr     r0, =OSTCBCur                   /* OSTCBCur  = OSTCBHighRdy                          */
     ldr     r1, =OSTCBHighRdy
     ldr     r2, [r1]
     str     r2, [r0]
 
-    ldr     r0, [r2]                        /* R0 is new process SP                              */
-    ldm     r0, {r4-r11}                    /* Restore r4-r11 from new process stack             */
-    adds    r0, r0, #0x20
+    ldr     r0, [r2]                        /* R0 = 新任务的栈指针（指向 R4）                     */
+    ldmia   r0!, {r4-r11, lr}               /* 先恢复 R4-R11，并把该任务自己的 EXC_RETURN 取到 LR */
+    adds    r0, r0, #4                      /* 跳过对齐字                                        */
+#if defined(__ARM_FP)
+    vldmia  r0!, {s16-s31}                  /* 再恢复 S16-S31                                    */
+#endif
     msr     psp, r0                         /* Load PSP with new process SP                      */
-    orr     lr, lr, #0x04                   /* Ensure exception return uses process stack        */
     cpsie   i
-    bx      lr                              /* Exception return will restore remaining context   */
+    bx      lr                              /* 异常返回：硬件按 LR 的 FTYPE 恢复剩下的上下文     */
     .size   OS_CPU_PendSVHandler, . - OS_CPU_PendSVHandler
 
 /* ----------------------------------------------------------------------------------------------------

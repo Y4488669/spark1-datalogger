@@ -57,14 +57,18 @@ set(INCLUDE_DIRS
 )
 
 # ------------------------------------------------------------------ 源文件
-# 应用层（任务、入口、中断）+ 板级
+# 主固件专属：入口与 LED/按键任务
 set(APP_SOURCES
     app/main.c
+    app/app.c
+)
+
+# 所有固件共用：中断向量处理、板级启动（Board_Init + SYS_INIT 注册）、时钟、按键
+set(COMMON_SOURCES
     app/stm32f4xx_it.c
     board/board.c
     board/clock.c
     board/key.c
-    app/app.c
 )
 
 # 基础设施：初始化引擎（与设备无关）
@@ -123,6 +127,7 @@ set(DRIVER_SOURCES
 # ------------------------------------------------------------------ 可执行文件
 add_executable(${PROJECT_NAME}
     ${APP_SOURCES}
+    ${COMMON_SOURCES}
     ${CORE_SOURCES}
     ${DEVICE_SOURCES}
     ${BOARD_SOURCES}
@@ -199,6 +204,35 @@ add_custom_command(TARGET bringup_led POST_BUILD
     COMMAND ${CMAKE_SIZE} $<TARGET_FILE:bringup_led>
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
     COMMENT "生成 bringup_led.hex / .bin")
+
+# ------------------------------------------------------------------ 浮点上下文自检固件
+# 验证 PendSV 真的保存/恢复了 S16-S31。命中硬件时用 tools/verify-fpu.sh 读结果。
+#   cmake --build build/Debug --target fpu_context
+add_executable(fpu_context
+    samples/fpu_context/fpu_context.c
+    ${COMMON_SOURCES}
+    ${CORE_SOURCES}
+    ${DEVICE_SOURCES}
+    ${BOARD_SOURCES}
+    ${UCOS_SOURCES}
+    ${DRIVER_SOURCES}
+)
+target_include_directories(fpu_context PRIVATE ${INCLUDE_DIRS})
+target_compile_definitions(fpu_context PRIVATE ${MCU_DEFINES})
+target_compile_options(fpu_context PRIVATE -Wall -Wextra -Wno-unused-parameter
+                       -ffunction-sections -fdata-sections -fno-common)
+target_link_options(fpu_context PRIVATE
+    -T${LINKER_SCRIPT} --specs=nano.specs --specs=nosys.specs
+    -Wl,--gc-sections -Wl,-Map=fpu_context.map
+    -Wl,--print-memory-usage -Wl,--no-warn-rwx-segments)
+set_target_properties(fpu_context PROPERTIES OUTPUT_NAME "fpu_context" SUFFIX ".elf"
+                      LINK_DEPENDS ${LINKER_SCRIPT})
+add_custom_command(TARGET fpu_context POST_BUILD
+    COMMAND ${CMAKE_OBJCOPY} -O ihex   $<TARGET_FILE:fpu_context> fpu_context.hex
+    COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:fpu_context> fpu_context.bin
+    COMMAND ${CMAKE_SIZE} $<TARGET_FILE:fpu_context>
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+    COMMENT "生成 fpu_context.hex / .bin")
 
 # ------------------------------------------------------------------ 烧写 / 调试（ST-Link）
 # STM32CubeProgrammer CLI（ST-Link）

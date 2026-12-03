@@ -30,6 +30,8 @@
 #   DEV-08.x      SYS_INIT 与设备共用 .z_init 段，各级起止符号齐全且顺序正确
 #   DEV-08.6      core/init 不认识 struct device：依赖方向只有 device → core/init
 #   DEV-09.x      板级层是 board/：引脚只写在 board/，level 单词写对
+#   UOS-10.4      硬浮点构建：ABI 标注 VFP、PendSV 里有 S16-S31 存取、
+#                 OSTaskStkInit 预留 16 字、EARLY 级使能 FPU
 
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -264,6 +266,38 @@ chk "device.h 单向依赖 core/init.h" "$(grep -q '#include "core/init.h"' devi
 # init_entry 只有一个函数指针（Zephyr 的 dev 字段已去掉）
 esize=$("$NM" -S "$ELF" 2>/dev/null | awk '$4=="__init_bsp_early_init"{print $2}')
 chk "init_entry 大小 = 4 字节" "$(( 0x${esize:-0} ))" "4"
+
+echo
+echo "--- UOS-10 硬浮点移植层（读源码与构建产物）---"
+# 编译选项
+grep -q "mfloat-abi=hard" cmake/arm-none-eabi.cmake && opt=yes || opt=no
+chk "编译选项启用 -mfloat-abi=hard" "$opt" "yes"
+# 只在代码行上统计（排除注释）：
+code_save=$(grep -E '^\s+vstmdb' uCOS-II/Ports/os_cpu_a.S | grep -c 's16-s31' || true)
+code_load=$(grep -E '^\s+vldmia' uCOS-II/Ports/os_cpu_a.S | grep -c 's16-s31' || true)
+chk "PendSV 保存 S16-S31 (vstmdb)" "${code_save:-0}" "1"
+chk "PendSV 恢复 S16-S31 (vldmia)" "${code_load:-0}" "1"
+# OSTaskStkInit 里必须有 16 字的预留循环，且受 __ARM_FP 保护
+stk_loop=$(grep -c 'i < 16u' uCOS-II/Ports/os_cpu_c.c || true)
+stk_guard=$(grep -c '__ARM_FP' uCOS-II/Ports/os_cpu_c.c || true)
+chk "OSTaskStkInit 预留 16 字 S16-S31" "${stk_loop:-0}" "1"
+chk "UOS-10.5 预留受 __ARM_FP 保护（软浮点可回退）" "$([ "${stk_guard:-0}" -ge 1 ] && echo yes || echo no)" "yes"
+chk "OSTaskStkInit 写入初始 EXC_RETURN" "$(grep -c '0xFFFFFFFDL' uCOS-II/Ports/os_cpu_c.c || true)" "1"
+chk "EARLY 级使能 FPU(CPACR/FPCCR)" "$(grep -c 'FPU->FPCCR' board/board.c || true)" "1"
+
+# 构建产物：ABI 与指令
+if [ -n "$NM" ] && [ -f "$ELF" ]; then
+    readelf="${NM%nm}readelf"
+    if [ -x "$readelf" ]; then
+        abi=$("$readelf" -A "$ELF" 2>/dev/null | grep -c "Tag_ABI_VFP_args: VFP registers" || true)
+        chk "ELF 标注 Tag_ABI_VFP_args: VFP registers" "${abi:-0}" "1"
+    fi
+    objdump="${NM%nm}objdump"
+    if [ -x "$objdump" ]; then
+        vfp=$("$objdump" -d "$ELF" 2>/dev/null | grep -cE '\svstmdb.*s16' || true)
+        chk "固件里 PendSV 含 vstmdb s16-s31" "${vfp:-0}" "1"
+    fi
+fi
 
 echo
 if [ "$fail" -eq 0 ]; then

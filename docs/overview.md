@@ -15,8 +15,11 @@
 **内核不动，只换移植层。** `uCOS-II/Source/` 下的内核源码保持 Micrium 原样，不为了适配板子修改。
 换 CPU 时只改 `uCOS-II/Ports/`（移植层）和 `board/`（板级）。这样升级内核或换板时改动范围可预期。
 
-**不用硬件浮点。** 本移植层是 CM4 通用版，只保存 R4-R11，不保存 FPU 的 S16-S31，
-因此整个工程以 `-mfloat-abi=soft` 编译。理由与代价见[软浮点决策](decisions/soft-float-abi.md)。
+**用硬件浮点，移植层保存 S16-S31。** 全工程以 `-mfloat-abi=hard -mfpu=fpv4-sp-d16` 编译；
+PendSV 固定保存 `S16-S31`，`S0-S15/FPSCR` 由硬件懒惰压栈，每条栈帧自带 `EXC_RETURN` 决定
+硬件帧长度。任务代码里不使用 `double`（只有单精度硬件，且会破坏 8 字节对齐假设）。
+理由与代价见[硬浮点决策](decisions/hard-float-abi.md)；需要对照时用
+`-DSPARK1_HARD_FLOAT=OFF` 退回软件浮点。
 
 **默认配置集中在一个地方。** 任务优先级与栈大小在 `app/app_cfg.h`，
 内核配置在 `app/os_cfg.h`，编译选项在 `CMakeLists.txt` 与 `cmake/arm-none-eabi.cmake`。
@@ -167,7 +170,8 @@ PendSV 中保存与恢复 R4-R11。
 
 ## 已知限制
 
-- 不使用硬件浮点，任务里出现的浮点运算由软件实现；需要硬浮点时须换成保存 FPU 寄存器的移植层。
+- 只有单精度硬件浮点（`fpv4-sp-d16`），任务代码里不用 `double`。
+- 硬浮点与软浮点两种构建不能混链，切换模式必须换构建目录重新配置。
 - RGB LED 只引出了红、蓝两路，没有绿色。
 - 工程没有 CMake 单元测试，能自动验证的是构建、文档检查和依赖板子的 `tools/verify.sh`。
 - `tools/verify.sh` 依赖 `STM32_Programmer_CLI` 与已连接的 ST-Link，不能在无板环境运行。
