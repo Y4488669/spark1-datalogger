@@ -471,6 +471,10 @@ chk "DL-10.3 写满后擦除扇区" \
     "$(ge "$(code_lines $CFG | grep -c 'cfg_erase_sector')" 2)" "yes"
 chk "DL-10.5 保存用游标缓存（不每次扫全扇区）" \
     "$(for f in s_cursor_addr s_cursor_seq s_cursor_valid; do code_lines $CFG | grep -q "$f" && echo -n y; done)" "yyy"
+chk "DL-10.6 标题栏显示刷新率" \
+    "$(ge "$(code_lines app/ui.c | grep -c "hz\[n++\] = 'H'")" 1)" "yes"
+chk "DL-10.6 页号不持久化（保存时写 0）" \
+    "$(ge "$(code_lines app/ui.c | grep -c 'cfg.page      = 0u')" 1)" "yes"
 chk "DL-10.4 界面设置走 Cfg_Save/Cfg_Load" \
     "$(for f in Cfg_Save Cfg_Load; do code_lines app/ui.c | grep -q "$f" && echo -n y; done)" "yy"
 
