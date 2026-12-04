@@ -33,7 +33,7 @@ Zephyr 侧的实测数据（采样间隔、写盘耗时、丢帧率）直接作�
   在 `OSInit()` 之前就可用。
 
 证据：[静态检查](../../tools/check-static.sh)核对中断发送、环形缓冲、丢弃计数、
-自带格式化与 `SYS_INIT` 级别；[总线自检固件](../../samples/bus_scan/bus_scan.c)
+自带格式化与 `SYS_INIT` 级别；[总线自检固件](../../tests/bus_scan/bus_scan.c)
 通过串口输出扫描结果，真板 2026-11-30 连续 14 轮打印稳定。
 
 ### DL-02 软 I²C 总线
@@ -91,7 +91,7 @@ I2C3 = `0x38`，连续 14 轮扫描结果一致。
   加速度 4g、陀螺 500 dps、`DLPF_CFG=3`、`SMPLRT_DIV=0`，与 Zephyr 侧板级 DTS 一致。
 - DL-04.7 身份不符（WHO_AM_I ≠ 0xAE）只记录不失败，兼容替代片。
 
-证据：[sensor_read 自检固件](../../samples/sensor_read/sensor_read.c)与
+证据：[sensor_read 自检固件](../../tests/sensor_read/sensor_read.c)与
 [verify-sensor.sh](../../tools/verify-sensor.sh)。真板实测 2026-11-30（板子平放静止）：
 WHO_AM_I = 0xAF、加速度 `(-25, -103, 973) mg`、`|a| = 982 mg`、
 三轴角速度绝对值之和 56（0.1 dps）、模温 33.6 °C，连续读无失败。
@@ -115,7 +115,7 @@ WHO_AM_I 读到 0xAF 而非 datasheet 的 0xAE：手上这颗不是原厂标识�
   本来就是 `uint16` 原始值。
 
 证据：[verify-sensor.sh](../../tools/verify-sensor.sh) 与
-[sensor_read](../../samples/sensor_read/sensor_read.c)。真板实测 2026-11-30：
+[sensor_read](../../tests/sensor_read/sensor_read.c)。真板实测 2026-11-30：
 未遮挡时 `als=1100..1216`、`prox=0..12`；用手盖住后 `als=0..84`、`prox` 峰值 `911`
 （113 帧样本），连续读无失败；
 逐寄存器读与突发读的差异见[排障手册](../guides/troubleshooting.md)，
@@ -177,7 +177,7 @@ ST7789V3 240×240 屏，FSMC NE3 上的 8 位 8080 并口；图形层用条带�
   写时序 9/8 HCLK、读时序 15/60 HCLK。
 
 证据：[verify-lcd.sh](../../tools/verify-lcd.sh) 与
-[lcd_test 自检固件](../../samples/lcd_test/lcd_test.c)。真板实测 2026-11-30：
+[lcd_test 自检固件](../../tests/lcd_test/lcd_test.c)。真板实测 2026-11-30：
 TE 60 个脉冲 / 1000 ms；全屏填色 13376 µs（74 fps）；画布一整页 21251 µs（47 fps）；
 驱动错误 0。
 

@@ -200,7 +200,7 @@ int st7789v_read_ram(const struct device *dev, uint16_t x, uint16_t y,
     lcd_write_cmd(cfg, ST7789V_CMD_RAMRD);
 
     /* 0x2E 之后先有若干空转字节，然后才是像素。丢掉第一个字节后
-     * 按"高字节、低字节"配对读——这个顺序在 samples/lcd_test 里验证过。 */
+     * 按"高字节、低字节"配对读——这个顺序在 tests/lcd_test 里验证过。 */
     (void)lcd_read_data(cfg);
     for (uint32_t i = 0; i < n; i++) {
         uint8_t hi = lcd_read_data(cfg);

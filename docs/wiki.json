@@ -99,7 +99,7 @@
       ],
       "doc_pattern": "(LED_MODE_[A-Z_]+)",
       "code": [
-        "app/app.c"
+        "tests/led_demo/app.c"
       ],
       "code_pattern": "(LED_MODE_[A-Z_]+)",
       "ignore": [
@@ -193,7 +193,7 @@
           "cmake/*",
           "STM32F407ZGTx_FLASH.ld",
           "tools/verify.sh",
-          "samples/*"
+          "tests/*"
         ],
         "docs": [
           "docs/guides/build-and-flash.md"

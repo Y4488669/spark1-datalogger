@@ -558,6 +558,11 @@ static void Task_Ui(void *pdata)
     uint32_t last_rate = 0xFFFFFFFFu;
     int force_full = 1;
 
+    /* 统计任务初始化：OSStatInit() 必须由"已经开始调度"的任务调用一次，
+     * 之后 OSStatRdy / OSCPUUsage 才有意义（LED 演示固件是在 Task_LED 里调的）。
+     * 放在界面任务里是因为它一启动就会跑。 */
+    OSStatInit();
+
     for (;;) {
         const uint32_t st = s_ui_state;
         const uint32_t page = st & UI_PAGE_MASK;

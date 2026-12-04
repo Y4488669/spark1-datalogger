@@ -14,9 +14,9 @@
 
 cmake_minimum_required(VERSION 3.20)
 
-project(spark1_ucos_ii_led
-        VERSION 1.0.0
-        DESCRIPTION "uC/OS-II LED demo ported to Spark-1 (STM32F407ZG)"
+project(spark1_datalogger
+        VERSION 2.0.0
+        DESCRIPTION "Spark-1 三传感器数据记录仪（uC/OS-II + STM32F407ZG）"
         LANGUAGES C ASM)
 
 if(NOT CMAKE_TOOLCHAIN_FILE)
@@ -58,9 +58,10 @@ set(INCLUDE_DIRS
 
 # ------------------------------------------------------------------ 源文件
 # 主固件专属：入口与 LED/按键任务
+# 主固件（datalogger）的应用层。LED/按键演示已移到 tests/led_demo，不再属于主固件。
 set(APP_SOURCES
     app/main.c
-    app/app.c
+    app/ui.c                            # 四页界面 + 按键
     app/os_glue.c                       # Delay_Ms 的内核后端（强符号）
     app/sampler.c                       # 三个采样任务 + 样本输出任务
     app/fft.c                           # 1024 点 FFT（采样任务往里喂样本）
@@ -190,48 +191,10 @@ target_link_options(${PROJECT_NAME} PRIVATE
 )
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
-    OUTPUT_NAME "spark1_ucos_ii_led"
+    OUTPUT_NAME "spark1_datalogger"
     SUFFIX ".elf"
     LINK_DEPENDS ${LINKER_SCRIPT}
 )
-
-# ------------------------------------------------------------------ datalogger 应用
-# 与主固件共用板级/设备/内核，应用层换成采样任务 + 三页界面。
-#   cmake --build build/Debug --target spark1_datalogger
-add_executable(spark1_datalogger
-    app/datalogger_main.c
-    app/os_glue.c
-    app/sampler.c
-    app/ui.c
-    app/proto.c
-    app/log_store.c
-    app/fft.c                           # 频谱页与采样任务都要用
-    app/fastmath.c
-    ${COMMON_SOURCES}
-    ${IT_SOURCES}
-    ${CORE_SOURCES}
-    ${DEVICE_SOURCES}
-    ${BOARD_SOURCES}
-    ${UCOS_SOURCES}
-    ${DRIVER_SOURCES}
-)
-target_include_directories(spark1_datalogger PRIVATE ${INCLUDE_DIRS})
-target_compile_definitions(spark1_datalogger PRIVATE ${MCU_DEFINES})
-target_compile_options(spark1_datalogger PRIVATE
-    -Wall -Wextra -Wno-unused-parameter -ffunction-sections -fdata-sections -fno-common)
-target_link_options(spark1_datalogger PRIVATE
-    -T${CMAKE_SOURCE_DIR}/STM32F407ZGTx_FLASH.ld
-    -Wl,--gc-sections -Wl,-Map=$<TARGET_FILE_DIR:spark1_datalogger>/spark1_datalogger.map
-    -Wl,--print-memory-usage
-)
-set_target_properties(spark1_datalogger PROPERTIES OUTPUT_NAME "spark1_datalogger" SUFFIX ".elf"
-                      LINK_DEPENDS ${LINKER_SCRIPT})
-add_custom_command(TARGET spark1_datalogger POST_BUILD
-    COMMAND ${CMAKE_OBJCOPY} -O ihex $<TARGET_FILE:spark1_datalogger> spark1_datalogger.hex
-    COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:spark1_datalogger> spark1_datalogger.bin
-    COMMAND ${CMAKE_SIZE} $<TARGET_FILE:spark1_datalogger>
-    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-    COMMENT "生成 spark1_datalogger.hex / .bin")
 
 # ------------------------------------------------------------------ 生成 hex / bin
 add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
@@ -246,7 +209,7 @@ add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
 # 不跑 uC/OS-II 的最小点灯程序，用来区分“板级/工具链问题”和“移植层问题”。
 #   cmake --build build/Debug --target bringup_led
 add_executable(bringup_led
-    samples/bringup_led/bringup_led.c
+    tests/bringup_led/bringup_led.c
     vendor/stm32/CMSIS/Device/Source/startup_stm32f407xx.s
     vendor/stm32/CMSIS/Device/Source/system_stm32f4xx.c
     vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal.c
@@ -278,7 +241,7 @@ add_custom_command(TARGET bringup_led POST_BUILD
 # 验证 PendSV 真的保存/恢复了 S16-S31。命中硬件时用 tools/verify-fpu.sh 读结果。
 #   cmake --build build/Debug --target fpu_context
 add_executable(fpu_context
-    samples/fpu_context/fpu_context.c
+    tests/fpu_context/fpu_context.c
     ${COMMON_SOURCES}
     ${IT_SOURCES}
     ${CORE_SOURCES}
@@ -304,11 +267,45 @@ add_custom_command(TARGET fpu_context POST_BUILD
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
     COMMENT "生成 fpu_context.hex / .bin")
 
+# ------------------------------------------------------------------ LED/按键演示（对照固件）
+# 主固件已是 datalogger；这个固件保留下来演示"最小内核 + 任务 + 互斥量 + 四键"，
+# 也是 UOS-01~04 那些验收条目的验收入口。
+#   cmake --build build/Debug --target led_demo
+add_executable(led_demo
+    tests/led_demo/main.c
+    tests/led_demo/app.c
+    app/os_glue.c
+    ${COMMON_SOURCES}
+    ${IT_SOURCES}
+    ${CORE_SOURCES}
+    ${DEVICE_SOURCES}
+    ${BOARD_SOURCES}
+    ${UCOS_SOURCES}
+    ${DRIVER_SOURCES}
+)
+target_include_directories(led_demo PRIVATE ${INCLUDE_DIRS} tests/led_demo)
+target_compile_definitions(led_demo PRIVATE ${MCU_DEFINES})
+target_compile_options(led_demo PRIVATE -Wall -Wextra -Wno-unused-parameter
+                       -ffunction-sections -fdata-sections -fno-common)
+target_link_options(led_demo PRIVATE
+    -T${LINKER_SCRIPT} --specs=nano.specs --specs=nosys.specs
+    -Wl,--gc-sections -Wl,-Map=$<TARGET_FILE_DIR:led_demo>/led_demo.map
+    -Wl,--print-memory-usage
+)
+set_target_properties(led_demo PROPERTIES OUTPUT_NAME "led_demo" SUFFIX ".elf"
+                      LINK_DEPENDS ${LINKER_SCRIPT})
+add_custom_command(TARGET led_demo POST_BUILD
+    COMMAND ${CMAKE_OBJCOPY} -O ihex   $<TARGET_FILE:led_demo> led_demo.hex
+    COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:led_demo> led_demo.bin
+    COMMAND ${CMAKE_SIZE} $<TARGET_FILE:led_demo>
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+    COMMENT "生成 led_demo.hex / .bin")
+
 # ------------------------------------------------------------------ SPI Flash 自检固件
 # W25Q64：JEDEC ID、4 KB 扇区擦除、页写读回比对。会擦最后 4 个扇区。
 #   cmake --build build/Debug --target flash_test
 add_executable(flash_test
-    samples/flash_test/flash_test.c
+    tests/flash_test/flash_test.c
     app/log_store.c                     # 日志层（自检要测它）
     ${COMMON_SOURCES}
     ${CORE_SOURCES}
@@ -338,7 +335,7 @@ add_custom_command(TARGET flash_test POST_BUILD
 # 追加写、CRC 校验、坏记录回退、写满擦除。会擦写 Flash 最后一个扇区。
 #   cmake --build build/Debug --target cfg_test
 add_executable(cfg_test
-    samples/cfg_test/cfg_test.c
+    tests/cfg_test/cfg_test.c
     ${COMMON_SOURCES}
     ${CORE_SOURCES}
     ${DEVICE_SOURCES}
@@ -367,7 +364,7 @@ add_custom_command(TARGET cfg_test POST_BUILD
 # 填色、读回 GRAM 比对、测全屏帧时间。
 #   cmake --build build/Debug --target lcd_test
 add_executable(lcd_test
-    samples/lcd_test/lcd_test.c
+    tests/lcd_test/lcd_test.c
     ${COMMON_SOURCES}
     ${CORE_SOURCES}
     ${DEVICE_SOURCES}
@@ -396,7 +393,7 @@ add_custom_command(TARGET lcd_test POST_BUILD
 # 通过 sensor v1 接口读 ICM-20608，把结果写进 RAM 全局并用串口打印。
 #   cmake --build build/Debug --target sensor_read
 add_executable(sensor_read
-    samples/sensor_read/sensor_read.c
+    tests/sensor_read/sensor_read.c
     ${COMMON_SOURCES}
     ${CORE_SOURCES}
     ${DEVICE_SOURCES}
@@ -425,7 +422,7 @@ add_custom_command(TARGET sensor_read POST_BUILD
 # 扫描两条软 I²C 总线并把结果打印到 ST-Link 虚拟串口。
 #   cmake --build build/Debug --target bus_scan
 add_executable(bus_scan
-    samples/bus_scan/bus_scan.c
+    tests/bus_scan/bus_scan.c
     ${COMMON_SOURCES}
     ${CORE_SOURCES}
     ${DEVICE_SOURCES}

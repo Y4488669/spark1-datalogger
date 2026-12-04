@@ -55,7 +55,7 @@ cmake --build --preset flash        # 用 ST-Link 烧写
 ./tools/verify.sh                   # 运行时自检，需要板子已连接
 ```
 
-成功时 `build/Debug/spark1_ucos_ii_led.hex` 存在，`verify.sh` 最后打印
+成功时 `build/Debug/spark1_datalogger.hex` 存在，`verify.sh` 最后打印
 `==> 全部通过`。失败时的排查顺序见[排障手册](docs/guides/troubleshooting.md)。
 完整命令与说明在[构建与烧写](docs/guides/build-and-flash.md)。
 
@@ -83,7 +83,7 @@ device/                    设备框架（device/init）+ gpio/led 子系统
 uCOS-II/Source/            内核，保持原样
 uCOS-II/Ports/             移植层：os_cpu_a.S 等
 vendor/stm32/              ST 的 CMSIS + HAL 包（第三方，不改）
-samples/bringup_led/       对照固件：纯 HAL 点灯，排查用
+tests/bringup_led/       对照固件：纯 HAL 点灯，排查用
 cmake/  CMakeLists.txt     构建
 .clangd                    编辑器（clangd）用的编译数据库位置
 tools/verify.sh            运行时自检

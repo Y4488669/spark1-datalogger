@@ -4,8 +4,8 @@
 
 ## 范围说明
 
-这份需求只覆盖 LED/按键演示（`spark1_ucos_ii_led` 固件）。`app/` 下另有
-datalogger 应用（`spark1_datalogger`），它的需求在
+这份需求只覆盖 LED/按键演示（`led_demo` 固件，源码在 `tests/led_demo/`）。
+主固件是 datalogger（`spark1_datalogger`），它的需求在
 [数据记录仪需求](datalogger.md)。两个固件共用同一套板级、设备与内核配置。
 
 ## 使用者与场景
@@ -26,9 +26,10 @@ datalogger 应用（`spark1_datalogger`），它的需求在
 板子上的固件启动后进入 uC/OS-II 调度：LED 任务、按键任务、统计任务和空闲任务同时存在，
 用户任务延时期间 CPU 交给空闲任务。
 
-- UOS-01.1 启动完成后 `OSRunning` 为 1，`OSTaskCtr` 等于创建的任务数
-  （当前为 9：LED、按键、三个采样任务、样本输出、日志落盘、统计、空闲）。
-  新增任务时同步改 `tools/verify.sh` 里的期望值。
+- UOS-01.1 启动完成后 `OSRunning` 为 1，`OSTaskCtr` 等于创建的任务数：
+  `led_demo` 固件是 4（LED、按键、统计、空闲），主固件 `spark1_datalogger` 是 9
+  （界面、按键、三个采样、样本输出、日志落盘、统计、空闲）。
+  `tools/verify.sh` 按 ELF 里有没有采样任务符号自动选期望值。
 - UOS-01.2 用户任务都在延时时，`OSPrioCur` 为最低优先级 63，`OSRdyTbl` 只有空闲任务的位置。
 - UOS-01.3 `OSIdleCtr` 持续变化，说明空闲任务在跑。
 - UOS-01.4 `OSStatRdy` 为 1，`OSCPUUsage` 能读出占用率，说明 `OSStatInit()` 执行完成。
@@ -116,7 +117,7 @@ callee-saved 寄存器，否则任务间的浮点值会互相污染。理由与�
 - UOS-10.5 把 `SPARK1_HARD_FLOAT` 置 OFF 能退回软件浮点构建，且移植层源码不变。
 
 证据：[静态检查](../../tools/check-static.sh)（构建期）与
-[浮点上下文自检](../../samples/fpu_context/fpu_context.c)（真板，`tools/verify-fpu.sh`）。
+[浮点上下文自检](../../tests/fpu_context/fpu_context.c)（真板，`tools/verify-fpu.sh`）。
 真板实测 2026-11-30，星火一号，ST-Link `066AFF3035`：烧 `fpu_context` 后 `g_fpu_fail = 0`、
 `g_fpu_pass = 1`，两个任务分别跑 8013 / 8031 轮，静置 8 秒后到 103003 / 103027 轮仍为 0 失败；
 两个任务校验和为 `2126512128` 与 `393216`，互不相同。烧回主固件后 `tools/verify.sh` 全过

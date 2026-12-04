@@ -8,7 +8,7 @@
 #     （典型症状：VTOR=0、RCC 停在 HSI 默认值、OS 变量却"有值"）
 #   - mode=HotPlug 直接挂到运行中的核上，不复位
 #
-# 用法： ./tools/verify.sh [build/Debug/spark1_ucos_ii_led.elf]
+# 用法： ./tools/verify.sh [build/Debug/spark1_datalogger.elf]
 #
 # 覆盖的验收条目（docs/requirements/uos-led-demo.md）：
 #   UOS-01.1  OSRunning = 1，OSTaskCtr = 9（LED/KEY/三个采样/输出/日志/统计/空闲）
@@ -41,7 +41,7 @@
 
 set -u
 
-ELF="${1:-build/Debug/spark1_ucos_ii_led.elf}"
+ELF="${1:-build/Debug/spark1_datalogger.elf}"
 CLI="${STM32_PROGRAMMER_CLI:-}"
 NM="${ARM_NM:-}"
 
@@ -171,7 +171,13 @@ taskctr=$(( taskctr & 0xFF ))
 running=$(rd32 $(printf '0x%x' $(( 0x$base + 5 ))))
 running=$(( running & 0xFF ))
 chk "OSRunning" "$running" "1"
-chk "OSTaskCtr (idle+stat+LED+KEY+3 采样+输出+日志)" "$taskctr" "9"
+# 任务数随固件不同：主固件还带三个采样任务 + 输出 + 日志；
+# LED 演示固件只有 LED/KEY/统计/空闲四个
+if [ -n "$(sym g_samp_fast_count)" ]; then
+    chk "OSTaskCtr（idle+stat+界面/KEY+3 采样+输出+日志）" "$taskctr" "9"
+else
+    chk "OSTaskCtr（idle+stat+LED+KEY）" "$taskctr" "4"
+fi
 
 # 注意：OSStatTask 每秒会把 OSIdleCtr 清零（OSIdleCtrRun = OSIdleCtr; OSIdleCtr = 0;），
 # 所以不能比较两次大小，只能看它在变化（证明空闲任务在跑）
@@ -195,7 +201,13 @@ for _i in 1 2 3 4 5; do
     fi
     sleep 0.1
 done
-chk "观察到只有空闲任务就绪 (OSPrio=63)" "$idle_only" "yes"
+# 这条只对 LED 演示固件有意义（它的任务大部分时间在睡，能抓到空闲态）。
+# 主固件有界面与采样任务在跑，OSPrioCur 基本不会落在 63。
+if [ -n "$(sym s_ctrl)" ]; then
+    chk "观察到只有空闲任务就绪 (OSPrio=63)" "$idle_only" "yes"
+else
+    printf "  %-34s %s（主固件常有任务就绪，此条不适用）\n" "OSPrioCur 采样值" "$idle_only"
+fi
 
 statrdy=$(rd32 $(printf '0x%x' $(( 0x$(sym OSStatRdy) ))))
 chk "OSStatRdy (OSStatInit 已完成)" "$statrdy" "1"
@@ -211,8 +223,9 @@ if [ -n "$tcb" ]; then
     chk "LED 任务在 OSTimeDly(500) 循环里" "$( [ "$dly" -le 500 ] && echo yes || echo no )" "yes"
 fi
 
-# ---------------------------------------------------------------- LED
-# 共享控制块 s_ctrl { led_mode_t mode; uint16_t delay_ms; uint8_t paused; }
+# ---------------------------------------------------------------- LED / 界面
+# 共享控制块 s_ctrl 只存在于 LED 演示固件（tests/led_demo）；
+# 主固件是 datalogger，没有 LED 任务，改成检查界面是否在刷新。
 sc=$(sym s_ctrl)
 if [ -n "$sc" ]; then
     w=$(rd "0x$sc" 8 | awk '{print $1, $2}')
@@ -270,20 +283,36 @@ for pair in "dev_led_red:UOS-LED-R" "dev_led_blue:UOS-LED-B" "dev_gpiof:GPIOF" "
     chk "$label 初始化成功 (DEV-01.5)" "$init/$res" "1/0"
 done
 
-echo
-echo "--- LED 实际输出（ODR，采 8 次，每次间隔 0.7s）---"
-declare -A seen
-for i in $(seq 1 8); do
-    odr=$(rd32 0x40021414)
-    [ -z "$odr" ] && { sleep 0.7; continue; }
-    r=$(( (odr >> 12) & 1 )); b=$(( (odr >> 11) & 1 ))
-    printf "    ODR=0x%08x  红=%s 蓝=%s\n" "$odr" \
-        "$( [ $r -eq 0 ] && echo 亮 || echo 灭 )" "$( [ $b -eq 0 ] && echo 亮 || echo 灭 )"
-    seen["$r$b"]=1
-    sleep 0.7
-done
-n=${#seen[@]}
-chk "采集到 $n 种 LED 状态 (>=2 说明在闪)" "$( [ "$n" -ge 2 ] && echo yes || echo no )" "yes"
+if [ -n "$sc" ]; then
+    echo
+    echo "--- LED 实际输出（ODR，采 8 次，每次间隔 0.7s）---"
+    declare -A seen
+    for i in $(seq 1 8); do
+        odr=$(rd32 0x40021414)
+        [ -z "$odr" ] && { sleep 0.7; continue; }
+        r=$(( (odr >> 12) & 1 )); b=$(( (odr >> 11) & 1 ))
+        printf "    ODR=0x%08x  红=%s 蓝=%s\n" "$odr" \
+            "$( [ $r -eq 0 ] && echo 亮 || echo 灭 )" "$( [ $b -eq 0 ] && echo 亮 || echo 灭 )"
+        seen["$r$b"]=1
+        sleep 0.7
+    done
+    n=${#seen[@]}
+    chk "采集到 $n 种 LED 状态 (>=2 说明在闪)" \
+        "$( [ "${n:-0}" -ge 2 ] && echo yes || echo no )" "yes"
+else
+    # 主固件（datalogger）没有 LED 任务：改成确认界面在持续刷新
+    echo
+    echo "--- 界面刷新（主固件没有 LED 任务）---"
+    ba=$(sym g_ui_pages)
+    up1=$(rd32 "0x$ba")
+    sleep 1
+    up2=$(rd32 "0x$ba")
+    if [ -n "$up1" ] && [ -n "$up2" ]; then
+        printf "  %-34s %s -> %s\n" "g_ui_pages" "$up1" "$up2"
+        chk "界面在持续刷新" \
+            "$( [ "$up2" -gt "$up1" ] && echo yes || echo no )" "yes"
+    fi
+fi
 
 echo
 fail=$((fail + artifacts_fail))

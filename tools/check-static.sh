@@ -5,7 +5,7 @@
 #   UOS-06.2  与 CPU 相关的代码只出现在移植层、板级和启动文件里，
 #             uCOS-II/Source/ 保持 Micrium 原样（不含汇编、CMSIS 头、寄存器地址）
 #
-# 用法： ./tools/check-static.sh [build/Debug/spark1_ucos_ii_led.elf]
+# 用法： ./tools/check-static.sh [build/Debug/spark1_datalogger.elf]
 # 退出码：0 = 通过，1 = 有违规项
 #
 # 覆盖的验收条目：
@@ -50,7 +50,7 @@
 set -u
 cd "$(dirname "$0")/.." || exit 1
 
-ELF="${1:-build/Debug/spark1_ucos_ii_led.elf}"
+ELF="${1:-build/Debug/spark1_datalogger.elf}"
 
 NM="${ARM_NM:-}"
 if [ -z "$NM" ]; then
@@ -543,10 +543,12 @@ chk "DL-12.6 写之前先判剩余空间（不产生半截帧）" \
     "$(ge "$(code_lines $PR | grep -c 'UART_TxFree')" 1)" "yes"
 chk "DL-12.6 丢帧有计数" \
     "$(ge "$(code_lines $PR | grep -c 'g_proto_overflow')" 2)" "yes"
-chk "DL-12.x 主固件不打开采集卡" \
-    "$(code_lines app/main.c | grep -c 'Proto_SetEnabled' || true)" "0"
-chk "DL-12.x datalogger 打开采集卡" \
-    "$(code_lines app/datalogger_main.c | grep -c 'Proto_SetEnabled(1)' || true)" "1"
+# 主固件（app/main.c）是 datalogger，会打开采集卡；
+# LED 演示固件（tests/led_demo/main.c）不开，免得样本帧淹掉它的调试输出
+chk "DL-12.x 主固件打开采集卡" \
+    "$(ge "$(code_lines app/main.c | grep -c 'Proto_SetEnabled(1)')" 1)" "yes"
+chk "DL-12.x LED 演示不开采集卡" \
+    "$(code_lines tests/led_demo/main.c | grep -c 'Proto_SetEnabled' || true)" "0"
 
 echo
 echo "--- DL-13 板载 Flash 日志 ---"

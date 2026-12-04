@@ -48,7 +48,7 @@ I2C2 = `0x10`(ES8388) `0x1e`(AP3216C) `0x68`(ICM-20608)，I2C3 = `0x38`(AHT21)�
 - `device/sensor/icm20608.{h,c}`：sensor v1 适配（`sample_fetch` 一次突发读 14 字节，
   `channel_get` 换算成 m/s²、rad/s、°C），量程/低通从实例配置传入
 - `board/devices.c` 注册 `dev_icm20608`（I²C2 @0x68，**PRE_KERNEL_2**，见下）
-- 新增 `samples/sensor_read` 与 `tools/verify-sensor.sh`
+- 新增 `tests/sensor_read` 与 `tools/verify-sensor.sh`
 
 满足 DL-04.1 ~ DL-04.7。真板实测：`|a|` 982 mg、陀螺零偏和 5.6 dps、模温 33.6 °C，
 连续读无失败。
@@ -68,7 +68,7 @@ I2C2 = `0x10`(ES8388) `0x1e`(AP3216C) `0x68`(ICM-20608)，I2C3 = `0x38`(AHT21)�
 - `device/sensor/aht21.{h,c}`：0x71 状态 → 必要时 0xBE/0xE1 初始化 → 0xAC 触发 → 等 90 ms → 读 7 字节
 - `board/delay.{h,c}`：统一的 `Delay_Ms()`，驱动不直接调 `HAL_Delay`
 - `board/devices.c` 注册 `dev_ap3216c`（PRE_KERNEL_2, 20）与 `dev_aht21`（PRE_KERNEL_2, 30）
-- `samples/sensor_read` 扩展成读三颗，`tools/verify-sensor.sh` 增加 DL-05/DL-06 检查
+- `tests/sensor_read` 扩展成读三颗，`tools/verify-sensor.sh` 增加 DL-05/DL-06 检查
 
 满足 DL-05.1~05.5、DL-06.1~06.4。真板实测：未遮挡 `als=1100..1216 prox=0..12`，
 用手盖住后 `als=0..84`、`prox` 峰值 `911`（113 帧样本）；`25.25 °C / 40.7 %RH`、
@@ -116,7 +116,7 @@ I2C2 = `0x10`(ES8388) `0x1e`(AP3216C) `0x68`(ICM-20608)，I2C3 = `0x38`(AHT21)�
 - `board/lcd.{h,c}`：FSMC 引脚（AF12）、NE3 8 位 8080、读写两套时序、硬复位、背光、TE 脚
 - `device/display/{display.h,st7789v.c,gfx.c,font5x7.h}`：驱动 + 条带画布 + 5×7 字体
 - `board/devices.c` 注册 `dev_lcd`（PRE_KERNEL_2/40）
-- 新增 `samples/lcd_test` 与 `tools/verify-lcd.sh`
+- 新增 `tests/lcd_test` 与 `tools/verify-lcd.sh`
 
 满足 DL-08.1~08.6。真板实测：TE 60 Hz、满屏 13376 µs、画布页 21251 µs。
 
@@ -184,7 +184,7 @@ NRST 标志——问题在交互设计，不在驱动。
   - 保存接在最后一条之后；空间不够才擦除；保存游标缓存在 RAM
 - `app/ui.c`：启动时 `Cfg_Load()` 恢复页号/刷新率/背光，没有配置就写一次默认值；
   按键改变设置后保存
-- 新增 `samples/cfg_test` 与 `tools/verify-cfg.sh`；`verify-ui.sh` 增加配置恢复检查
+- 新增 `tests/cfg_test` 与 `tools/verify-cfg.sh`；`verify-ui.sh` 增加配置恢复检查
 
 满足 DL-10.1~10.5。真板实测：607 次保存触发擦除，2 次擦除后仍能读回；
 坏记录回退通过；datalogger 复位后能读回设置。
@@ -249,6 +249,10 @@ AHT 999783 µs、间隔 100% 落在 ±1 ms 内；固件侧投递失败 0、断�
 
 本轮到此为止，代码都在 `main` 上、全部已提交，`check`/`build`/`static` 三条全过。
 
+**目录已经归位**：`app/main.c` 就是 datalogger 的入口（主固件），LED/按键演示移到
+`tests/led_demo/`（`led_demo` 目标）；其余自检固件都在 `tests/` 下，
+原来那个 `samples/` 名字容易让人以为是"示例代码"。
+
 **板上当前跑的是 `spark1_datalogger`**（三传感器 200/10/1 Hz 采样 + 四页界面 +
 配置持久化 + FFT 频谱 + 串口采集卡 + 板载 Flash 日志）。
 
@@ -285,7 +289,7 @@ AHT 999783 µs、间隔 100% 落在 ±1 ms 内；固件侧投递失败 0、断�
 - `app/proto.c`：帧同时发串口与写日志（线上格式 = 落盘格式，一份解析器两用）；
   `Proto_SetSampleStream()` 让导出期间暂停采样流
 - 串口命令 `'D'` 触发导出（`Log_Dump()` 按 512 B 切片发 BLOCK 帧）
-- 新增 `samples/flash_test`、`tools/verify-flash.sh`、`tools/log_dump.py`、
+- 新增 `tests/flash_test`、`tools/verify-flash.sh`、`tools/log_dump.py`、
   `tools/verify-log.sh`
 
 满足 DL-13.1~13.8。真板实测：124 块 / 503888 字节 / 14290 帧、坏 CRC 帧 0；

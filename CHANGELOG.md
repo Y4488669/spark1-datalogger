@@ -51,7 +51,7 @@ CCM 只能由 CPU 访问，不要往里放需要 DMA 的缓冲。
   断电时该块被判无效，重启从上一块末尾继续；写满后环形覆盖最旧的块。
 - 采集卡的帧同时写进日志：**线上格式 = 落盘格式**，PC 端一份解析器两用。
 - 串口命令 `'D'` 触发导出（`tools/log_dump.py` 接收并校验）。
-- 新增 `samples/flash_test`、`tools/verify-flash.sh`、`tools/verify-log.sh`。
+- 新增 `tests/flash_test`、`tools/verify-flash.sh`、`tools/verify-log.sh`。
 
 真板实测（2026-11-30）：JEDEC `0xEF4017`、扇区擦除 54 ms、页写 1981 µs；
 撕裂块被跳过且续写正确；导出 124 块 / 503888 字节 / 14290 帧、坏 CRC 帧 0。
@@ -70,7 +70,7 @@ CCM 只能由 CPU 访问，不要往里放需要 DMA 的缓冲。
   写满才擦除。一个扇区约能写 600 条记录。
 - datalogger 的界面设置（页号、刷新率档、背光）现在会持久化：启动时读回，
   按键改动后保存。
-- 新增 `samples/cfg_test` 与 `tools/verify-cfg.sh`。
+- 新增 `tests/cfg_test` 与 `tools/verify-cfg.sh`。
 
 真板实测（2026-11-30）：607 次保存触发擦除、2 次擦除后仍能读回；
 人为写坏的记录被 CRC 拒绝并回退到上一条；datalogger 复位后设置恢复。
@@ -79,6 +79,17 @@ CCM 只能由 CPU 访问，不要往里放需要 DMA 的缓冲。
 - 保存一条记录约 3 ms、擦除 128 KB 约 1~2 秒，**期间 CPU 停住取指**，采样会丢样。
   只在用户改设置后保存，不要周期保存。
 - `cfg_test` 会清掉最后 128 KB（含已保存的配置）。
+
+### 主固件换成 datalogger，LED 演示移到 tests/
+
+- **主固件现在是 `spark1_datalogger`**（`app/main.c` 就是它的入口）。
+  之前主固件还是 LED 演示，datalogger 只是另一个目标，容易让人以为"主文件没更新"。
+- LED/按键演示改名为 `led_demo` 目标，源码移到 `tests/led_demo/`
+  （它是 UOS-01~04 的验收入口，不是示例）。
+- `samples/` 目录改名为 `tests/`：里面全是自检固件，不是给用户抄的示例。
+- `tools/verify.sh` 现在两个固件都能用：按 ELF 里的符号自动切换
+  （有采样任务 → 期望 9 个任务、跑界面刷新检查；没有 → 期望 4 个、跑 LED 四态检查）。
+- 主固件补上 `OSStatInit()`（界面任务里调用一次），`OSCPUUsage` 现在有意义。
 
 ### 界面绘制提速：一页 61 ms → 20 ms
 
@@ -144,7 +155,7 @@ CCM 只能由 CPU 访问，不要往里放需要 DMA 的缓冲。
 - 新增 `board/lcd.{h,c}`（FSMC NE3、8 位 8080、读写分开的两套时序、复位/背光/TE 脚）
   与 `device/display/`（`display_write`/`display_fill`、ST7789V3 驱动、条带画布 + 5×7 字体）。
 - 不做整屏帧缓冲：240×240 RGB565 要 115 KB，改成一次 16 行（7.7 KB）。
-- 新增 `samples/lcd_test` 与 `tools/verify-lcd.sh`。真板实测：TE 60 脉冲/秒、
+- 新增 `tests/lcd_test` 与 `tools/verify-lcd.sh`。真板实测：TE 60 脉冲/秒、
   全屏填色 13376 µs（74 fps）、画布整页 21251 µs（47 fps）。
 
 升级注意：
@@ -175,7 +186,7 @@ CCM 只能由 CPU 访问，不要往里放需要 DMA 的缓冲。
   ICM-20608（I²C2 @0x68）、AP3216C（I²C2 @0x1E）、AHT21（I²C3 @0x38）。
 - 新增 `device/i2c/`（通用事务 + 软 I²C 位翻转驱动）与 `board/uart.{h,c}`
   （USART1 115200、中断 + 2 KB 环形缓冲、自带 `Log_Printf`）。
-- 新增 `samples/sensor_read`、`samples/bus_scan` 与 `tools/verify-sensor.sh`、
+- 新增 `tests/sensor_read`、`tests/bus_scan` 与 `tools/verify-sensor.sh`、
   `tools/verify-bus.sh`。
 
 真板实测：`|a|` 982 mg、陀螺零偏 5.6 dps、模温 33.6 °C；光照 1100..1216、手遮挡时

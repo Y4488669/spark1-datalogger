@@ -16,13 +16,14 @@ cmake --build --preset Debug
 ```
 
 `Release` 预设产出 `-O2` 版本。构建完成后在 `build/<预设>/` 下生成
-`spark1_ucos_ii_led.elf`、`.hex`、`.bin` 和 `bringup_led.*`（对照固件）。
+`spark1_datalogger.elf`、`.hex`、`.bin`（主固件）以及各个自检/对照固件。
 
 一次构建会产出四个固件，按用途分开：
 
 | 目标 | 用途 | 需要板子 |
 |---|---|---|
-| `spark1_ucos_ii_led` | 主固件：uC/OS-II + LED/按键演示 | 是 |
+| `spark1_datalogger` | **主固件**：三传感器采样 + 四页界面 + 配置 + 频谱 + 采集卡 + 板载日志 | 是 |
+| `led_demo` | LED/按键演示（最小内核 + 任务 + 互斥量，UOS-01~04 的验收入口） | 是 |
 | `bus_scan` | 扫描两条软 I²C 总线并打印，验证串口与 I²C | 是 |
 | `fpu_context` | 浮点上下文自检（两个任务跨 `OSTimeDly` 校验 float 状态） | 是 |
 | `sensor_read` | 经 sensor v1 接口读三颗传感器（ICM-20608、AP3216C、AHT21），串口打印并把读数留在 RAM | 是 |
@@ -67,7 +68,7 @@ STM32_Programmer_CLI -c port=SWD -w build/Debug/flash_test.hex -v -rst
 也可以直接用命令行工具：
 
 ```bash
-STM32_Programmer_CLI -c port=SWD -w build/Debug/spark1_ucos_ii_led.hex -v -rst
+STM32_Programmer_CLI -c port=SWD -w build/Debug/spark1_datalogger.hex -v -rst
 ```
 
 板子上电后运行的是最后烧入的固件。观察 LED 的行为前先确认烧写输出的
@@ -76,7 +77,7 @@ STM32_Programmer_CLI -c port=SWD -w build/Debug/spark1_ucos_ii_led.hex -v -rst
 ## 运行时自检
 
 ```bash
-./tools/verify.sh build/Debug/spark1_ucos_ii_led.elf
+./tools/verify.sh build/Debug/spark1_datalogger.elf
 ```
 
 脚本用 `mode=HotPlug` 挂到运行中的目标上读寄存器与变量，不复位板子，
@@ -88,8 +89,9 @@ STM32_Programmer_CLI -c port=SWD -w build/Debug/spark1_ucos_ii_led.hex -v -rst
 
 | 固件 | 脚本 | 看什么 |
 |---|---|---|
-| `spark1_ucos_ii_led.elf` | `./tools/verify.sh` | 时钟、节拍、内核状态、设备、LED 输出 |
-| `spark1_ucos_ii_led.elf` | `./tools/verify-sampler.sh` | 采样任务速率、周期抖动、队列丢样 |
+| `spark1_datalogger.elf` | `./tools/verify.sh` | 时钟、节拍、内核状态、设备（主固件） |
+| `led_demo.elf` | `./tools/verify.sh` | 同上 + LED 四态输出（这个固件才有 LED 任务） |
+| `spark1_datalogger.elf` | `./tools/verify-sampler.sh` | 采样任务速率、周期抖动、队列丢样 |
 | `bus_scan.elf` | `./tools/verify-bus.sh` | 两条 I²C 总线上的器件地址 |
 | `fpu_context.elf` | `./tools/verify-fpu.sh` | 浮点上下文保存是否正确 |
 | `sensor_read.elf` | `./tools/verify-sensor.sh` | 三颗传感器读数（需板子静止） |
@@ -132,7 +134,7 @@ python3 tools/verify-acquire.py               # 端到端验证（会自己复�
 `/dev/ttyACM0`，115200 8N1。**先开串口再复位板子**——USB CDC 没有流控，
 主机打开端口之前发出去的字节会丢。推荐 `tio /dev/ttyACM0`。
 
-对照固件 `samples/bringup_led/bringup_led.c` 不跑 uC/OS-II，只用 HAL 点灯。怀疑问题出在内核时先烧它，
+对照固件 `tests/bringup_led/bringup_led.c` 不跑 uC/OS-II，只用 HAL 点灯。怀疑问题出在内核时先烧它，
 区分板级问题与移植层问题，用法见[排障手册](troubleshooting.md)。
 
 ## 常见操作
@@ -145,5 +147,5 @@ cmake --build --preset flash
 ./tools/verify.sh
 ```
 
-构建失败先看 `build/Debug/spark1_ucos_ii_led.map` 与编译输出的第一条错误；
+构建失败先看 `build/Debug/spark1_datalogger.map` 与编译输出的第一条错误；
 烧写失败按[排障手册](troubleshooting.md)而不是反复重试。

@@ -14,7 +14,6 @@
 #include "app_cfg.h"        /* 任务优先级 / 栈大小配置      */
 
 #include "board/board.h"    /* 板级启动与错误处理           */
-#include "app.h"            /* 用户任务函数                 */
 #include "board/key.h"      /* 按键驱动                     */
 
 #endif /* __INCLUDES_H__ */

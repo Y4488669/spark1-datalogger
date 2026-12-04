@@ -90,14 +90,14 @@ STM32_Programmer_CLI -c port=SWD mode=HotPlug -r32 <地址> <字节数>
 LED 明明在闪。
 
 **判断。** 脚本是按 **ELF 里的符号地址**去读 RAM 的。如果板上烧的不是这个 ELF
-（例如上一步烧了 `bus_scan`，却拿 `spark1_ucos_ii_led.elf` 去读），读到的就是别的
+（例如上一步烧了 `bus_scan`，却拿 `spark1_datalogger.elf` 去读），读到的就是别的
 固件的内存布局——每个符号都落在错误的位置，于是"全部失败"。
 
 **处理。** 先确认板上烧的是哪个固件，再传对应的 ELF：
 
 ```bash
-STM32_Programmer_CLI -c port=SWD -w build/Debug/spark1_ucos_ii_led.hex -v -rst
-./tools/verify.sh build/Debug/spark1_ucos_ii_led.elf
+STM32_Programmer_CLI -c port=SWD -w build/Debug/spark1_datalogger.hex -v -rst
+./tools/verify.sh build/Debug/spark1_datalogger.elf
 ```
 
 一个交叉验证的办法：读 `VTOR`(0xE000ED08) 与 `.isr_vector` 的地址，或直接读该固件
@@ -141,7 +141,7 @@ STM32_Programmer_CLI -c port=SWD -w build/Debug/spark1_ucos_ii_led.hex -v -rst
 
 **处理。** 用 TE（撕裂同步）引脚代替它做"面板真的在跑"的证据：发 `TEON`(0x35, 0x00)
 之后，每刷完一帧 TE 会给一个脉冲，数一秒的脉冲应该接近面板帧率（60 Hz）。
-本项目 `samples/lcd_test` 就是这么验的。
+本项目 `tests/lcd_test` 就是这么验的。
 
 顺带两条 FSMC 经验：
 

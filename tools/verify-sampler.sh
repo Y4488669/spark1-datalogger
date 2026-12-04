@@ -3,7 +3,7 @@
 # 采样任务自检：读主固件里采样器写的统计量（不依赖串口）。
 #
 # 用法：
-#   ./tools/verify-sampler.sh [build/Debug/spark1_ucos_ii_led.elf]
+#   ./tools/verify-sampler.sh [build/Debug/spark1_datalogger.elf]
 #
 # 覆盖的验收条目：
 #   DL-07.1  三个采样任务在跑，计数按 200 / 10 / 1 Hz 增长
@@ -17,7 +17,7 @@
 
 set -u
 
-ELF="${1:-build/Debug/spark1_ucos_ii_led.elf}"
+ELF="${1:-build/Debug/spark1_datalogger.elf}"
 CLI="${STM32_PROGRAMMER_CLI:-}"
 NM="${ARM_NM:-}"
 

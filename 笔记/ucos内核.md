@@ -132,7 +132,8 @@ acacvav
 
 
 OS_EVENT IPC通信共用的一个机制
-
+typedef  INT8U    OS_PRIO;
+#define  OS_EVENT_TBL_SIZE ((OS_LOWEST_PRIO) / 8u + 1u) /* Size of event table                         */
 typedef struct os_event {
     INT8U    OSEventType;                    /* 事件控制块的类型（见 OS_EVENT_TYPE_xxxx） */
     void    *OSEventPtr;                     /* 指向消息本体或队列结构体 */
@@ -192,7 +193,7 @@ typedef struct os_q_data {
     INT16U   OSQSize;                            /* 队列容量 */
     OS_PRIO  OSEventTbl[OS_EVENT_TBL_SIZE];      /* 正在等这个队列的任务位图 */
     OS_PRIO  OSEventGrp;                         /* 上述位图的组标志 */
-} OS_Q_DATA;//这个表示的是存储的数据本身
+} OS_Q_DATA;//这个表其实实际是为了调试准备的
 
 
 OS_EXT  OS_Q             *OSQFreeList;              /* Pointer to list of free QUEUE control blocks    */
