@@ -94,6 +94,7 @@ STM32_Programmer_CLI -c port=SWD -w build/Debug/spark1_ucos_ii_led.hex -v -rst
 | `lcd_test.elf` | `./tools/verify-lcd.sh` | TE 脉冲数、填色/画布耗时 |
 | `spark1_datalogger.elf` | `./tools/verify-ui.sh` | 页面刷新、单页耗时、按键状态机、采样零丢样、配置恢复 |
 | `spark1_datalogger.elf` | `./tools/verify-fft.sh` | FFT 峰值 bin/幅度、计算耗时、实时频谱 |
+| `spark1_datalogger.elf` | `./tools/verify-acquire.py` | 采集卡端到端（帧率、CRC、断号、时间戳）|
 | `cfg_test.elf` | `./tools/verify-cfg.sh` | 配置存储四项（含坏记录回退与写满擦除） |
 
 ⚠️ 脚本用 ELF 里的符号地址去读 RAM，**必须和板上实际烧的固件一致**。用主固件的符号去读
@@ -102,6 +103,16 @@ STM32_Programmer_CLI -c port=SWD -w build/Debug/spark1_ucos_ii_led.hex -v -rst
 
 `tools/verify.sh` 需要真板；不依赖板子的部分在 `python3 scripts/wiki/wiki.py verify --root .`
 里跑（文档检查、构建、静态检查）。
+
+采集卡接收（datalogger 固件会把样本打成帧发到这个串口）：
+
+```bash
+python3 tools/dl_acquire.py --seconds 10      # 收 10 秒并统计
+python3 tools/verify-acquire.py               # 端到端验证（会自己复位板子）
+```
+
+⚠️ 验证脚本先开串口再复位板子——USB CDC 没有流控，板子先跑起来的话
+6.6 KB/s 的样本流会把 ST-Link 的缓冲灌满，丢掉开头一大段。
 
 串口查看（`bus_scan`、以及以后主固件的日志）：板载 ST-Link 虚拟串口
 `/dev/ttyACM0`，115200 8N1。**先开串口再复位板子**——USB CDC 没有流控，

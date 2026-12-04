@@ -22,6 +22,8 @@
 
 #include "board/cfg_store.h"
 
+#include "core/crc32.h"
+
 #define CFG_MAGIC        0x46433153u        /* "S1CF" */
 #define CFG_HDR_SIZE     16u
 #define CFG_ALIGN4(x)    (((x) + 3u) & ~3u)
@@ -44,16 +46,7 @@ static int      s_cursor_valid;
 
 uint32_t Cfg_Crc32(const void *data, uint32_t len)
 {
-    const uint8_t *p = (const uint8_t *)data;
-    uint32_t crc = 0xFFFFFFFFu;
-
-    for (uint32_t i = 0; i < len; i++) {
-        crc ^= p[i];
-        for (int b = 0; b < 8; b++) {
-            crc = ((crc & 1u) != 0u) ? ((crc >> 1) ^ 0xEDB88320u) : (crc >> 1);
-        }
-    }
-    return ~crc;
+    return Crc32(data, len);
 }
 
 /* ---------------------------------------------------------------- 内部工具 */
@@ -107,36 +100,34 @@ static void cfg_read_header(uint32_t addr, uint32_t *magic, uint32_t *seq,
 /** @brief 校验一条记录的 CRC（用户数据在 addr + CFG_HDR_SIZE） */
 static int cfg_crc_ok(uint32_t addr, uint32_t seq, uint32_t len)
 {
-    uint32_t crc = 0xFFFFFFFFu;
+    uint8_t hdr[8];
+    uint32_t crc;
+    uint8_t chunk[32];
 
-    /* 与 Cfg_Crc32 同算法，但分两段算：先 seq+len，再用户数据 */
-    {
-        uint8_t hdr[8];
+    hdr[0] = (uint8_t)(seq); hdr[1] = (uint8_t)(seq >> 8);
+    hdr[2] = (uint8_t)(seq >> 16); hdr[3] = (uint8_t)(seq >> 24);
+    hdr[4] = (uint8_t)(len); hdr[5] = (uint8_t)(len >> 8);
+    hdr[6] = (uint8_t)(len >> 16); hdr[7] = (uint8_t)(len >> 24);
 
-        hdr[0] = (uint8_t)(seq); hdr[1] = (uint8_t)(seq >> 8);
-        hdr[2] = (uint8_t)(seq >> 16); hdr[3] = (uint8_t)(seq >> 24);
-        hdr[4] = (uint8_t)(len); hdr[5] = (uint8_t)(len >> 8);
-        hdr[6] = (uint8_t)(len >> 16); hdr[7] = (uint8_t)(len >> 24);
+    crc = Crc32_Update(0xFFFFFFFFu, hdr, sizeof(hdr));
 
-        for (uint32_t i = 0; i < sizeof(hdr); i++) {
-            crc ^= hdr[i];
-            for (int b = 0; b < 8; b++) {
-                crc = ((crc & 1u) != 0u) ? ((crc >> 1) ^ 0xEDB88320u) : (crc >> 1);
-            }
+    /* 数据按字读出来再喂 CRC：Flash 只保证字对齐读，逐字节读会踩到对齐问题 */
+    for (uint32_t off = 0u; off < len; ) {
+        uint32_t n = len - off;
+
+        if (n > sizeof(chunk)) {
+            n = sizeof(chunk);
         }
+        for (uint32_t i = 0; i < n; i++) {
+            const uint32_t w = cfg_read_word(addr + CFG_HDR_SIZE + ((off + i) & ~3u));
+
+            chunk[i] = (uint8_t)(w >> (((off + i) & 3u) * 8u));
+        }
+        crc = Crc32_Update(crc, chunk, n);
+        off += n;
     }
 
-    for (uint32_t i = 0; i < len; i++) {
-        uint32_t w = cfg_read_word(addr + CFG_HDR_SIZE + (i & ~3u));
-        uint8_t byte = (uint8_t)(w >> ((i & 3u) * 8u));
-
-        crc ^= byte;
-        for (int b = 0; b < 8; b++) {
-            crc = ((crc & 1u) != 0u) ? ((crc >> 1) ^ 0xEDB88320u) : (crc >> 1);
-        }
-    }
-
-    return (crc ^ 0xFFFFFFFFu) == cfg_read_word(addr + 12u) ? 1 : 0;
+    return ((crc ^ 0xFFFFFFFFu) == cfg_read_word(addr + 12u)) ? 1 : 0;
 }
 
 /**
@@ -289,29 +280,17 @@ int Cfg_Save(const void *data, uint32_t len)
             p[i] = 0u;
         }
 
-        /* 先算 CRC：seq(4) + len(4) + 用户数据 */
+        /* 算 CRC（seq + len + 用户数据），与加载时同一份实现 */
         {
             uint8_t hdr[8];
-            uint32_t hcrc = 0xFFFFFFFFu;
 
             hdr[0] = (uint8_t)(seq); hdr[1] = (uint8_t)(seq >> 8);
             hdr[2] = (uint8_t)(seq >> 16); hdr[3] = (uint8_t)(seq >> 24);
             hdr[4] = (uint8_t)(len); hdr[5] = (uint8_t)(len >> 8);
             hdr[6] = (uint8_t)(len >> 16); hdr[7] = (uint8_t)(len >> 24);
 
-            for (uint32_t i = 0; i < sizeof(hdr); i++) {
-                hcrc ^= hdr[i];
-                for (int b = 0; b < 8; b++) {
-                    hcrc = ((hcrc & 1u) != 0u) ? ((hcrc >> 1) ^ 0xEDB88320u) : (hcrc >> 1);
-                }
-            }
-            for (uint32_t i = 0; i < len; i++) {
-                hcrc ^= ((const uint8_t *)data)[i];
-                for (int b = 0; b < 8; b++) {
-                    hcrc = ((hcrc & 1u) != 0u) ? ((hcrc >> 1) ^ 0xEDB88320u) : (hcrc >> 1);
-                }
-            }
-            crc = hcrc ^ 0xFFFFFFFFu;
+            crc = Crc32_Update(0xFFFFFFFFu, hdr, sizeof(hdr));
+            crc = Crc32_Update(crc, data, len) ^ 0xFFFFFFFFu;
         }
 
         s_scratch[0] = CFG_MAGIC;

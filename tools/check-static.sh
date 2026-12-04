@@ -43,6 +43,7 @@
 #   DL-09.1~05    datalogger 界面：三页、状态字通信（不新增互斥量）、无 printf
 #   DL-10.1~05    配置存储：追加日志 + CRC32、坏记录推进写入位置、保存游标缓存
 #   DL-11.1~06    频谱：FFT 在 CCM、不依赖 libm、Hann 窗与 4/N 归一化
+#   DL-12.5~06    采集卡：帧同步/CRC 覆盖范围、发送不阻塞、主固件不打开
 #   UOS-10.4      硬浮点构建：ABI 标注 VFP、PendSV 里有 S16-S31 存取、
 #                 OSTaskStkInit 预留 16 字、EARLY 级使能 FPU
 
@@ -453,8 +454,11 @@ echo "--- DL-10 配置持久化 ---"
 CFG=board/cfg_store.c
 chk "DL-10.1 有记录头（magic/seq/len/crc）" \
     "$(for f in CFG_MAGIC CFG_HDR_SIZE; do code_lines $CFG | grep -q "$f" && echo -n y; done)" "yy"
-chk "DL-10.1 有 CRC32 实现" \
-    "$(ge "$(code_lines $CFG | grep -c '0xEDB88320')" 2)" "yes"
+# CRC 实现只有一份，在 core/crc32.c；配置存储与帧协议都调用它
+chk "DL-10.1 有 CRC32 实现（core/crc32.c 唯一实现）" \
+    "$(ge "$(code_lines core/crc32.c | grep -c '0xEDB88320')" 1)" "yes"
+chk "DL-10.1 配置存储复用共享 CRC" \
+    "$(ge "$(code_lines $CFG | grep -c 'Crc32_Update\|Crc32(')" 2)" "yes"
 chk "DL-10.2 坏记录也推进写入位置" \
     "$(ge "$(code_lines $CFG | grep -c 'end = addr;')" 1)" "yes"
 chk "DL-10.2 头部不可解析时逼擦除" \
@@ -484,6 +488,26 @@ chk "DL-11.2 Hann 窗与 4/N 归一化" \
     "$(for f in '0.5f - 0.5f' '4.0f / (float)FFT_SIZE'; do code_lines $FFTC | grep -q "$f" && echo -n y; done)" "yy"
 chk "DL-11.1 1024 点 radix-2" \
     "$(for f in 'FFT_SIZE        1024u' 'size <<= 1'; do grep -q "$f" app/fft.h app/fft.c && echo -n y; done)" "yy"
+
+echo
+echo "--- DL-12 采集卡帧协议 ---"
+PR=app/proto.c
+chk "DL-12.5 帧同步字 A5 5A" \
+    "$(for f in PROTO_SYNC0 PROTO_SYNC1; do code_lines app/proto.h | grep -q "$f" && echo -n y; done)" "yy"
+chk "DL-12.5 CRC 覆盖 type+len+payload" \
+    "$(code_lines $PR | grep -c 'Crc32(&frame\[2\], (uint32_t)len + 3u)' || true)" "1"
+chk "DL-12.5 CRC 实现只有一份（core/crc32.c）" \
+    "$( { code_lines board/cfg_store.c; } | grep -c 'EDB88320' || true)" "0"
+chk "DL-12.6 发送不阻塞（整帧一次写环形缓冲）" \
+    "$(ge "$(code_lines $PR | grep -c 'UART_Write')" 1)" "yes"
+chk "DL-12.6 写之前先判剩余空间（不产生半截帧）" \
+    "$(ge "$(code_lines $PR | grep -c 'UART_TxFree')" 1)" "yes"
+chk "DL-12.6 丢帧有计数" \
+    "$(ge "$(code_lines $PR | grep -c 'g_proto_overflow')" 2)" "yes"
+chk "DL-12.x 主固件不打开采集卡" \
+    "$(code_lines app/main.c | grep -c 'Proto_SetEnabled' || true)" "0"
+chk "DL-12.x datalogger 打开采集卡" \
+    "$(code_lines app/datalogger_main.c | grep -c 'Proto_SetEnabled(1)' || true)" "1"
 
 echo
 echo "--- UOS-10 硬浮点移植层（读源码与构建产物）---"

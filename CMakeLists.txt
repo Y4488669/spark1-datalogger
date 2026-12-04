@@ -65,6 +65,7 @@ set(APP_SOURCES
     app/sampler.c                       # 三个采样任务 + 样本输出任务
     app/fft.c                           # 1024 点 FFT（采样任务往里喂样本）
     app/fastmath.c                      # 自带 sinf/cosf/sqrtf，不依赖 libm
+    app/proto.c                         # 采集卡帧协议（USART1 → PC）
 )
 
 # 所有固件共用：中断向量处理、板级启动（Board_Init + SYS_INIT 注册）、时钟、按键
@@ -87,6 +88,7 @@ set(COMMON_SOURCES
 # 基础设施：初始化引擎（与设备无关）
 set(CORE_SOURCES
     core/init.c                         # init entry 排序与分级执行
+    core/crc32.c                        # CRC32（配置存储与采集卡共用）
 )
 
 # 设备框架：核心 + 两个子系统（gpio / led），与具体板子无关
@@ -197,6 +199,7 @@ add_executable(spark1_datalogger
     app/os_glue.c
     app/sampler.c
     app/ui.c
+    app/proto.c
     app/fft.c                           # 频谱页与采样任务都要用
     app/fastmath.c
     ${COMMON_SOURCES}

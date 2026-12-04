@@ -34,6 +34,14 @@ int UART_PutByte(uint8_t byte);
 size_t UART_Write(const uint8_t *data, size_t len);
 
 /**
+  * @brief 发送环形缓冲还有多少空闲字节
+  * @note  多字节报文（例如采集卡的整帧）要先用它判空间：
+  *        否则可能出现"头写进去了、载荷写不下"，总线上留下半截帧，
+  *        接收端会当成 CRC 错误——这一帧其实还没开始就该被丢掉。
+  */
+uint32_t UART_TxFree(void);
+
+/**
   * @brief 格式化输出（不调用 printf，避免 malloc 与阻塞）
   * @return 入队的字节数；发生截断时返回实际写入量
   * @note  支持 %d %u %x %s %c %ld %lu %lx %% 与宽度/零填充（如 %08lx）

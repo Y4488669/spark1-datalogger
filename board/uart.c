@@ -136,6 +136,12 @@ size_t UART_Write(const uint8_t *data, size_t len)
     return sent;
 }
 
+uint32_t UART_TxFree(void)
+{
+    /* 环形缓冲永远空一格才能区分空/满（与 UART_PutByte 的判满一致） */
+    return (UART_TX_RING_SIZE - 1u) - UART_TxPending();
+}
+
 uint32_t UART_TxPending(void)
 {
     return (s_tx_head + UART_TX_RING_SIZE - s_tx_tail) % UART_TX_RING_SIZE;

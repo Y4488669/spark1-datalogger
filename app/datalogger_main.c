@@ -20,7 +20,7 @@
 
 #include "core/init.h"
 
-#include "board/dwt.h"
+#include "app/proto.h"
 
 int main(void)
 {
@@ -32,6 +32,10 @@ int main(void)
     (void)sys_init_run_level(INIT_LEVEL_POST_KERNEL);
 
     (void)sys_init_run_level(INIT_LEVEL_APPLICATION);
+
+    /* 采集卡默认关闭：主固件与调试都靠串口看日志，乱发帧会淹掉它们。
+     * datalogger 固件打开它，PC 端用 tools/dl_acquire.py 接收。 */
+    Proto_SetEnabled(1);
 
     OSStart();                  /* 启动多任务调度，永不返回 */
 

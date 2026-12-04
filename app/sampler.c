@@ -26,6 +26,7 @@
 
 #include "app/app_cfg.h"
 #include "app/fft.h"
+#include "app/proto.h"
 #include "app/fastmath.h"
 
           /* sinf，仅自检用 */
@@ -86,6 +87,35 @@ volatile int32_t  g_samp_ap_als;
 volatile int32_t  g_samp_ap_prox;
 volatile int32_t  g_samp_aht_temp_mc;
 volatile int32_t  g_samp_aht_hum_mppm;
+
+/* ------------------------------------------------------------------ 单调时间戳 */
+
+static uint32_t s_us_last_cyc;
+static uint64_t s_us_accum;
+static int      s_us_init;
+
+uint64_t Sampler_NowUs(void)
+{
+    OS_CPU_SR cpu_sr = 0;
+    uint32_t  now;
+    uint32_t  delta;
+
+    OS_ENTER_CRITICAL();
+    now = DWT_NowCycles();
+    if (s_us_init == 0) {
+        s_us_last_cyc = now;
+        s_us_init = 1;
+    }
+    delta = now - s_us_last_cyc;                 /* 无符号相减，天然处理周期回绕 */
+    s_us_last_cyc = now;
+    s_us_accum += (uint64_t)(delta / DWT_CyclesPerUs());
+    {
+        const uint64_t v = s_us_accum;
+
+        OS_EXIT_CRITICAL();
+        return v;
+    }
+}
 
 /* ------------------------------------------------------------------ 内部状态 */
 
@@ -157,6 +187,7 @@ static void sampler_publish(uint8_t src, uint16_t seq, uint32_t t_us, const int3
     OS_ENTER_CRITICAL();
     msg = &s_pool[s_pool_head];
     msg->t_us = t_us;
+    msg->t_hi = (uint16_t)(Sampler_NowUs() >> 32);
     msg->seq  = seq;
     msg->src  = src;
     msg->q0   = 0u;
@@ -263,7 +294,7 @@ static void Task_SampleFast(void *pdata)
 
         sampler_wait_until(next);
         now_cyc = DWT_NowCycles();
-        now_us  = now_cyc / cyc_per_us;
+        now_us  = (uint32_t)Sampler_NowUs();
 
         /* 迟到量 = 醒来时刻 - 截止时刻（单位换算成 ns：周期/µs × 1000） */
         sampler_record_late((uint32_t)(now_cyc - next) * 1000u / cyc_per_us);
@@ -346,7 +377,7 @@ static void Task_SampleMed(void *pdata)
                 out[3] = 0;
                 g_samp_ap_als  = out[0];
                 g_samp_ap_prox = out[1];
-                sampler_publish(SAMP_SRC_AP, seq++, DWT_NowCycles() / cyc_per_us, out);
+                sampler_publish(SAMP_SRC_AP, seq++, (uint32_t)Sampler_NowUs(), out);
             }
         }
         g_samp_med_count++;
@@ -387,7 +418,7 @@ static void Task_SampleSlow(void *pdata)
                 out[3] = 0;
                 g_samp_aht_temp_mc = out[0];
                 g_samp_aht_hum_mppm = out[1];
-                sampler_publish(SAMP_SRC_AHT, seq++, DWT_NowCycles() / cyc_per_us, out);
+                sampler_publish(SAMP_SRC_AHT, seq++, (uint32_t)Sampler_NowUs(), out);
             }
         }
         g_samp_slow_count++;
@@ -431,6 +462,10 @@ static void Task_SampleOut(void *pdata)
                 break;                      /* 队列空了 */
             }
             g_samp_consumed++;
+
+            /* 采集卡：把样本按帧发给 PC。发送不阻塞（写串口环形缓冲），
+             * 所以 200 Hz 的流不会拖慢输出任务。 */
+            Proto_SendSample(msg);
 
             /* 每个来源的序号应当连续。断号说明有样本在队列里丢了，
              * 这个判据不受"读取 posted 与 consumed 之间有新样本产生"的影响。 */
