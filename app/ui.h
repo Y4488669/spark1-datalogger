@@ -52,6 +52,9 @@ extern volatile int32_t  g_ui_cfg_status;    /* 最近一次保存的返回码 *
  * 怀疑"按 DOWN 却出现别的动作"时，看这里能分清是硬件位序、消抖还是映射的问题。 */
 extern volatile uint32_t g_ui_key_log[16];   /* (事件 << 8) | 原始字节 */
 extern volatile uint32_t g_ui_key_log_idx;
+extern volatile uint32_t g_ui_rate_changes;   /* 刷新率档位变化次数（排障） */
+extern volatile uint32_t g_ui_cfg_page;       /* Flash 里记的页号（0xFFFFFFFF = 无配置） */
+extern volatile int32_t  g_ui_cfg_rate;       /* Flash 里记的刷新率档（-1 = 无配置） */
 extern volatile uint32_t g_ui_key_raw_last;
 extern volatile uint32_t g_ui_boot_csr;      /* 启动时的 RCC_CSR（复位原因） */
 

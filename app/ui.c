@@ -74,6 +74,9 @@ volatile uint32_t g_ui_cfg_saves;
 volatile int32_t  g_ui_cfg_status;
 volatile uint32_t g_ui_key_log[16];
 volatile uint32_t g_ui_key_log_idx;
+volatile uint32_t g_ui_rate_changes;
+volatile uint32_t g_ui_cfg_page;      /* 从 Flash 读到的页号（-1 表示没有配置） */
+volatile int32_t  g_ui_cfg_rate;
 volatile uint32_t g_ui_key_raw_last;
 volatile uint32_t g_ui_boot_csr;
 
@@ -375,6 +378,20 @@ static int ui_draw_page(uint32_t page)
         }
 
         text_if_visible(4, 3, "SPARK1 DATALOGGER", GFX_TEXT_SCALE_SMALL, GFX_COLOR_FG);
+        /* 当前刷新率显示在标题栏右侧：不显示的话，按 DOWN 改了档位也看不出来 */
+        {
+            char hz[8];
+            int n = 0;
+            uint32_t v = g_ui_refresh_hz;
+
+            if (v >= 10u) {
+                hz[n++] = (char)('0' + (char)((v / 10u) % 10u));
+            }
+            hz[n++] = (char)('0' + (char)(v % 10u));
+            hz[n++] = 'H'; hz[n++] = 'z';
+            hz[n] = '\0';
+            text_if_visible(196, 3, hz, GFX_TEXT_SCALE_SMALL, GFX_COLOR_WARN);
+        }
         {
             char p[10];
             int n = 0;
@@ -387,7 +404,7 @@ static int ui_draw_page(uint32_t page)
         }
         /* 底部常驻操作提示：按键功能得让人看得见。
          * 不然"按一下屏就黑"只会被当成死机——这一点是实测踩出来的。 */
-        text_if_visible(64, GFX_H - 10, "L/R:page DOWN:rate UP hold:BL",
+        text_if_visible(60, GFX_H - 10, "L/R:pg  D:rate  U:hold BL",
                         GFX_TEXT_SCALE_SMALL, GFX_COLOR_DIM);
 
         switch (page) {
@@ -449,7 +466,7 @@ static void ui_settings_save(void)
 
     cfg.magic     = UI_CFG_MAGIC;
     cfg.version   = UI_CFG_VERSION;
-    cfg.page      = st & UI_PAGE_MASK;
+    cfg.page      = 0u;                 /* 页号不持久化，见 ui_settings_load() */
     cfg.rate      = (st >> UI_RATE_SHIFT) & UI_RATE_MASK;
     cfg.backlight = ((st & UI_BACKLIGHT_BIT) != 0u) ? 1u : 0u;
 
@@ -477,7 +494,13 @@ static int ui_settings_load(void)
         return 0;
     }
 
-    s_ui_state = (cfg.page & UI_PAGE_MASK) |
+    /* 页号不持久化：每次上电从第 0 页（环境）开始。页号是"看到哪里"，
+     * 不是设置；持久化它会让上电后停在上次那一页（例如几乎不动的频谱页），
+     * 看起来像"显示不刷新了"——实测就出现过这种误解。 */
+    g_ui_cfg_page = cfg.page;
+    g_ui_cfg_rate = (int32_t)cfg.rate;
+
+    s_ui_state = (UI_PAGE_MASK & 0u) |
                  ((cfg.rate & UI_RATE_MASK) << UI_RATE_SHIFT) |
                  ((cfg.backlight != 0u) ? UI_BACKLIGHT_BIT : 0u) |
                  UI_DIRTY_BIT;
@@ -546,6 +569,7 @@ static void ui_apply_event(key_event_t ev)
         break;
     case KEY_EVENT_KEY1:                                /* DOWN：换刷新率 */
         rate = (rate + 1u) % 3u;
+        g_ui_rate_changes++;
         break;
     case KEY_EVENT_UP:
         /* UP 短按不动作：背光要长按 1 秒（见 Task_Key）。
@@ -666,6 +690,8 @@ int Ui_Init(void)
     RCC->CSR |= RCC_CSR_RMVF;
 
     (void)Cfg_Init();
+    g_ui_cfg_page = 0xFFFFFFFFu;
+    g_ui_cfg_rate = -1;
     g_ui_cfg_loaded = ui_settings_load();
     if (g_ui_cfg_loaded == 0) {
         /* 第一次上电（或扇区被擦过）：把刚恢复的默认值存下来 */
