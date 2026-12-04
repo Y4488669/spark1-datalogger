@@ -11,7 +11,8 @@
 
 本仓库有 `main`（自己的项目）与 `lab`（学校实验课）两条长期分支，规则见下面的「分支」一节。
 
-**内核源码不改。** 适配板子只动 `uCOS-II/Ports/`、`board/`、`device/`、`app/`、`app/` 与构建脚本。
+**内核源码不改。** 适配板子只动 `uCOS-II/Ports/`、`board/`、`device/`、`core/`、`app/`
+与构建脚本。
 `uCOS-II/Source/` 的改动会破坏[UOS-06](../requirements/uos-led-demo.md#uos-06-内核源码保持原样)，
 确实要改时先改需求并说明理由。
 
@@ -32,6 +33,16 @@
 需要先后就拉开优先级（本工程用 0/10/15/20/30/40）。同一优先级的条目按段名末尾的条目名
 排序，所以条目名必须唯一——`SYS_INIT_NAMED` 就是为同名函数多次注册准备的。
 
+**一个仓库可以有多个应用固件，共用板级/设备/内核。** 目前两个：
+
+| 固件 | 入口 | 用途 |
+|---|---|---|
+| `spark1_ucos_ii_led` | `app/main.c` + `app/app.c` | LED/按键演示，UOS-01..04 的验收入口 |
+| `spark1_datalogger` | `app/datalogger_main.c` + `app/sampler.c` + `app/ui.c` | 三传感器采样 + 三页界面 |
+
+`app/os_glue.c`（`Delay_Ms` 的内核后端）两边共用。新增应用时复制入口文件、
+在 `CMakeLists.txt` 里加目标，不要在已有入口里用宏切分支。
+
 **默认配置集中在配置头。** 任务优先级与栈大小只写在 `app/app_cfg.h`，
 内核开关只写在 `app/os_cfg.h`，不要在调用处写死数值。
 
@@ -46,7 +57,7 @@ python3 scripts/wiki/wiki.py verify --root .
 | 改动范围 | 通过条件 |
 |---|---|
 | 只改文档 | `verify` 中的 `check` 通过 |
-| `app/`、`board/`、`device/`、`app/`、`uCOS-II/Ports/`、构建脚本 | `verify` 通过（`check` 与 `build`）；有条件时再接板子跑 `./tools/verify.sh` |
+| `app/`、`board/`、`device/`、`core/`、`uCOS-II/Ports/`、构建脚本 | `verify` 通过（`check` 与 `build`）；有条件时再接板子跑 `./tools/verify.sh` |
 | 板级配置（时钟、引脚、SysTick） | 上一行加 `./tools/verify.sh` 全部通过，并记录实际寄存器值 |
 
 `tools/verify.sh` 需要 ST-Link 与已连接的板子，没有登记进 `verify`，因为它不满足

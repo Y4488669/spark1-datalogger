@@ -10,6 +10,7 @@
 #   DL-09.2  单页绘制 ≤ 60 ms
 #   DL-09.3  按键状态机自检通过（三页循环、上一页、刷新率切换）
 #   DL-09.4  界面绘制不影响采样：投递失败 0、错过截止 0
+#   DL-10.4  界面设置持久化：复位后能从 Flash 读回（loaded = 1）
 #
 # 按键本身（GPIO + 消抖）需要人按，脚本只能验证状态机。
 #
@@ -86,6 +87,7 @@ clear=$(read_sym g_ui_clear_us)
 hz=$(read_sym g_ui_refresh_hz)
 err=$(read_sym g_ui_err)
 fail_post=$(read_sym g_samp_post_fail)
+cfg_loaded=$(read_sym g_ui_cfg_loaded)
 overrun=$(read_sym g_samp_overrun)
 
 printf "  %-42s %s\n" "页面计数（2 秒内）" "${pages1:-?} -> ${pages2:-?}"
@@ -104,6 +106,13 @@ chk "单页 ≤ 60 ms (DL-09.2)" \
 chk "界面无绘制错误" "${err:-x}" "0"
 chk "界面绘制不影响采样投递 (DL-09.4)" "${fail_post:-x}" "0"
 chk "界面绘制不影响采样时序 (DL-09.4)" "${overrun:-x}" "0"
+# 刚擦过配置扇区时首次启动是"没有配置 → 写默认值"，复位一次再读才公平
+if [ "${cfg_loaded:-0}" != "1" ] && [ -n "$(read_sym g_ui_cfg_saves)" ]; then
+    timeout 30 "$CLI" -c port=SWD mode=HotPlug -rst >/dev/null 2>&1
+    sleep 3
+    cfg_loaded=$(read_sym g_ui_cfg_loaded)
+fi
+chk "界面设置已从 Flash 读回 (DL-10.4)" "${cfg_loaded:-x}" "1"
 
 echo
 if [ "$fail" -eq 0 ]; then

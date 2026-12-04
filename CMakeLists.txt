@@ -76,6 +76,7 @@ set(COMMON_SOURCES
     board/clock.c
     board/delay.c
     board/dwt.c
+    board/cfg_store.c
     board/key.c
     board/lcd.c
     board/uart.c
@@ -290,6 +291,35 @@ add_custom_command(TARGET fpu_context POST_BUILD
     COMMAND ${CMAKE_SIZE} $<TARGET_FILE:fpu_context>
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
     COMMENT "生成 fpu_context.hex / .bin")
+
+# ------------------------------------------------------------------ 配置存储自检固件
+# 追加写、CRC 校验、坏记录回退、写满擦除。会擦写 Flash 最后一个扇区。
+#   cmake --build build/Debug --target cfg_test
+add_executable(cfg_test
+    samples/cfg_test/cfg_test.c
+    ${COMMON_SOURCES}
+    ${CORE_SOURCES}
+    ${DEVICE_SOURCES}
+    ${BOARD_SOURCES}
+    ${DRIVER_SOURCES}
+)
+target_include_directories(cfg_test PRIVATE ${INCLUDE_DIRS})
+target_compile_definitions(cfg_test PRIVATE ${MCU_DEFINES})
+target_compile_options(cfg_test PRIVATE -Wall -Wextra -Wno-unused-parameter
+                       -ffunction-sections -fdata-sections -fno-common)
+target_link_options(cfg_test PRIVATE
+    -T${CMAKE_SOURCE_DIR}/STM32F407ZGTx_FLASH.ld
+    -Wl,--gc-sections -Wl,-Map=$<TARGET_FILE_DIR:cfg_test>/cfg_test.map
+    -Wl,--print-memory-usage
+)
+set_target_properties(cfg_test PROPERTIES OUTPUT_NAME "cfg_test" SUFFIX ".elf"
+                      LINK_DEPENDS ${LINKER_SCRIPT})
+add_custom_command(TARGET cfg_test POST_BUILD
+    COMMAND ${CMAKE_OBJCOPY} -O ihex $<TARGET_FILE:cfg_test> cfg_test.hex
+    COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:cfg_test> cfg_test.bin
+    COMMAND ${CMAKE_SIZE} $<TARGET_FILE:cfg_test>
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+    COMMENT "生成 cfg_test.hex / .bin")
 
 # ------------------------------------------------------------------ 显示屏自检固件
 # 填色、读回 GRAM 比对、测全屏帧时间。

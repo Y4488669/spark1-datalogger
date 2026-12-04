@@ -44,6 +44,9 @@ extern volatile int32_t  g_ui_backlight;    /* 背光状态 */
 extern volatile int32_t  g_ui_err;          /* 绘制失败次数 */
 extern volatile int32_t  g_ui_selftest_ok;   /* 状态机自检结果（1 = 通过） */
 extern volatile uint32_t g_ui_selftest_steps;/* 自检走过的按键事件数 */
+extern volatile int32_t  g_ui_cfg_loaded;    /* 启动时是否从 Flash 读到了配置（1 = 是） */
+extern volatile uint32_t g_ui_cfg_saves;     /* 保存配置的次数 */
+extern volatile int32_t  g_ui_cfg_status;    /* 最近一次保存的返回码 */
 
 #ifdef __cplusplus
 }

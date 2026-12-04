@@ -25,6 +25,7 @@
 #include "app/sampler.h"
 #include "app/ui.h"
 
+#include "board/cfg_store.h"          /* 配置持久化 */
 #include "board/devices.h"
 #include "board/dwt.h"
 #include "board/key.h"
@@ -58,6 +59,9 @@ volatile int32_t  g_ui_backlight = 1;
 volatile int32_t  g_ui_err;
 volatile int32_t  g_ui_selftest_ok;
 volatile uint32_t g_ui_selftest_steps;
+volatile int32_t  g_ui_cfg_loaded;
+volatile uint32_t g_ui_cfg_saves;
+volatile int32_t  g_ui_cfg_status;
 
 static OS_STK s_stk_ui[SAMPLE_TASK_STK_SIZE];       /* 与采样任务同尺寸，够用 */
 static OS_STK s_stk_key[SAMPLE_TASK_STK_SIZE];
@@ -320,6 +324,71 @@ static int ui_draw_page(uint32_t page)
     return 0;
 }
 
+/* ------------------------------------------------------------------ 配置持久化 */
+
+/*
+ * 存的就是界面的三个设置：页号、刷新率档、背光。带上 magic 与版本号，
+ * 以后加字段时按版本号处理旧记录。
+ *
+ * ⚠️ 保存会写 Flash：一条记录约 3 ms（CPU 停住取指），扇区写满时还要擦除
+ *    128 KB（约 1~2 秒）。所以只在用户按键改变设置后保存，不做周期保存。
+ */
+#define UI_CFG_MAGIC    0x314C4453u     /* "SDL1" */
+#define UI_CFG_VERSION  1u
+
+typedef struct {
+    uint32_t magic;
+    uint32_t version;
+    uint32_t page;
+    uint32_t rate;
+    uint32_t backlight;
+} ui_cfg_t;
+
+/** @brief 把当前状态写进 Flash */
+static void ui_settings_save(void)
+{
+    ui_cfg_t cfg;
+    const uint32_t st = s_ui_state;
+
+    cfg.magic     = UI_CFG_MAGIC;
+    cfg.version   = UI_CFG_VERSION;
+    cfg.page      = st & UI_PAGE_MASK;
+    cfg.rate      = (st >> UI_RATE_SHIFT) & UI_RATE_MASK;
+    cfg.backlight = ((st & UI_BACKLIGHT_BIT) != 0u) ? 1u : 0u;
+
+    g_ui_cfg_status = Cfg_Save(&cfg, sizeof(cfg));
+    g_ui_cfg_saves++;
+}
+
+/**
+  * @brief 从 Flash 读回设置
+  * @return 1 = 读到了有效配置并已应用；0 = 没有配置（调用者用默认值）
+  */
+static int ui_settings_load(void)
+{
+    ui_cfg_t cfg;
+    uint32_t len = 0u;
+
+    if (Cfg_Load(&cfg, sizeof(cfg), &len) != CFG_OK) {
+        return 0;
+    }
+    if ((len != sizeof(cfg)) || (cfg.magic != UI_CFG_MAGIC) ||
+        (cfg.version != UI_CFG_VERSION)) {
+        return 0;
+    }
+    if ((cfg.page > 2u) || (cfg.rate > 2u)) {
+        return 0;
+    }
+
+    s_ui_state = (cfg.page & UI_PAGE_MASK) |
+                 ((cfg.rate & UI_RATE_MASK) << UI_RATE_SHIFT) |
+                 ((cfg.backlight != 0u) ? UI_BACKLIGHT_BIT : 0u) |
+                 UI_DIRTY_BIT;
+    g_ui_backlight = (cfg.backlight != 0u) ? 1 : 0;
+    Lcd_Backlight(g_ui_backlight);
+    return 1;
+}
+
 /* ------------------------------------------------------------------ 任务 */
 
 static void Task_Ui(void *pdata)
@@ -393,6 +462,7 @@ static void Task_Key(void *pdata)
 
         if (ev != KEY_EVENT_NONE) {
             ui_apply_event(ev);
+            ui_settings_save();     /* 约 3 ms 的 Flash 写，发生在按键之后 */
         }
 
         OSTimeDlyHMSM(0u, 0u, 0u, KEY_SCAN_PERIOD_MS);
@@ -447,6 +517,13 @@ int Ui_Init(void)
 
     Lcd_Backlight(1);
     (void)ui_state_selftest();
+
+    (void)Cfg_Init();
+    g_ui_cfg_loaded = ui_settings_load();
+    if (g_ui_cfg_loaded == 0) {
+        /* 第一次上电（或扇区被擦过）：把刚恢复的默认值存下来 */
+        ui_settings_save();
+    }
 
     if (Gfx_Init(DEVICE_GET(dev_lcd)) != 0) {
         g_ui_err++;

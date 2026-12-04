@@ -37,7 +37,7 @@ PendSV 固定保存 `S16-S31`，`S0-S15/FPSCR` 由硬件懒惰压栈，每条栈
 | 应用层 | 任务、入口 `main.c`、中断、配置头 | `app/` |
 | 基础设施 | 初始化引擎：init entry、级别、`SYS_INIT()` | `core/` |
 | 设备框架 | 设备对象、`gpio`/`led`/`i2c`/`sensor`/`display` 子系统 | [device/README.md](../device/README.md) |
-| 板级支持 | 时钟、节拍、按键、串口日志、DWT 时间基准、LCD 总线（FSMC）、设备实例表 | `board/` |
+| 板级支持 | 时钟、节拍、按键、串口日志、DWT 时间基准、LCD 总线（FSMC）、配置存储、设备实例表 | `board/` |
 | 应用 | LED/按键演示、三个采样任务与样本输出、datalogger 三页界面 (uC/OS-II) | `app/` |
 | 移植层 | Cortex-M4 上下文切换与临界区 | `uCOS-II/Ports/` |
 | 内核 | uC/OS-II 本体，不修改 | `uCOS-II/Source/` |

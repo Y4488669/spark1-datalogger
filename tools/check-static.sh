@@ -41,6 +41,7 @@
 #                 样本有落地缓冲（不投栈变量）、时序用 DWT、周期用周期数相减
 #   DL-08.4~06    显示屏：条带画布不申请整屏缓冲、FSMC 8 位/两套时序/RS 偏移
 #   DL-09.1~05    datalogger 界面：三页、状态字通信（不新增互斥量）、无 printf
+#   DL-10.1~05    配置存储：追加日志 + CRC32、坏记录推进写入位置、保存游标缓存
 #   UOS-10.4      硬浮点构建：ABI 标注 VFP、PendSV 里有 S16-S31 存取、
 #                 OSTaskStkInit 预留 16 字、EARLY 级使能 FPU
 
@@ -445,6 +446,24 @@ chk "DL-09.2 绘制前先判条带可见性" \
     "$(ge "$(code_lines $UI | grep -c 'Gfx_Visible')" 3)" "yes"
 chk "DL-09.3 状态机自检存在" \
     "$(ge "$(code_lines $UI | grep -c 'ui_state_selftest')" 2)" "yes"
+
+echo
+echo "--- DL-10 配置持久化 ---"
+CFG=board/cfg_store.c
+chk "DL-10.1 有记录头（magic/seq/len/crc）" \
+    "$(for f in CFG_MAGIC CFG_HDR_SIZE; do code_lines $CFG | grep -q "$f" && echo -n y; done)" "yy"
+chk "DL-10.1 有 CRC32 实现" \
+    "$(ge "$(code_lines $CFG | grep -c '0xEDB88320')" 2)" "yes"
+chk "DL-10.2 坏记录也推进写入位置" \
+    "$(ge "$(code_lines $CFG | grep -c 'end = addr;')" 1)" "yes"
+chk "DL-10.2 头部不可解析时逼擦除" \
+    "$(ge "$(code_lines $CFG | grep -cE 'end = CFG_SECTOR_ADDR \+ CFG_SECTOR_SIZE')" 1)" "yes"
+chk "DL-10.3 写满后擦除扇区" \
+    "$(ge "$(code_lines $CFG | grep -c 'cfg_erase_sector')" 2)" "yes"
+chk "DL-10.5 保存用游标缓存（不每次扫全扇区）" \
+    "$(for f in s_cursor_addr s_cursor_seq s_cursor_valid; do code_lines $CFG | grep -q "$f" && echo -n y; done)" "yyy"
+chk "DL-10.4 界面设置走 Cfg_Save/Cfg_Load" \
+    "$(for f in Cfg_Save Cfg_Load; do code_lines app/ui.c | grep -q "$f" && echo -n y; done)" "yy"
 
 echo
 echo "--- UOS-10 硬浮点移植层（读源码与构建产物）---"
