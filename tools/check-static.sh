@@ -440,6 +440,10 @@ chk "DL-09.1 四个按键事件都处理了" \
     "$(for f in KEY_EVENT_KEY0 KEY_EVENT_KEY1 KEY_EVENT_KEY2 KEY_EVENT_UP; do code_lines $UI | grep -q "$f" && echo -n y; done)" "yyyy"
 chk "DL-09.5 界面状态只有一个 32 位字" \
     "$(code_lines $UI | grep -c 'static volatile uint32_t s_ui_state' || true)" "1"
+chk "DL-09.6 背光只由长按触发" \
+    "$(ge "$(code_lines app/ui.c | grep -c 'UI_BACKLIGHT_HOLD_MS')" 2)" "yes"
+chk "DL-09.6 有操作提示行" \
+    "$(code_lines app/ui.c | grep -c 'UP hold:BL' || true)" "1"
 chk "DL-09.5 界面里没有互斥量" \
     "$(code_lines $UI | grep -cE 'OSMutex(Pend|Post|Create)' || true)" "0"
 chk "DL-09.x 界面里没有 printf/snprintf" \

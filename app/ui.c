@@ -49,6 +49,9 @@
 
 static volatile uint32_t s_ui_state;
 
+/** UP 要按住这么久才切背光（毫秒） */
+#define UI_BACKLIGHT_HOLD_MS  1000u
+
 /* 最新的幅度谱：由界面任务按 1 Hz 更新，频谱页只管画。
  * 这样切到频谱页立刻有内容，不用等 5 秒攒样本。 */
 static float s_fft_mag[FFT_BINS];
@@ -69,6 +72,10 @@ volatile uint32_t g_ui_selftest_steps;
 volatile int32_t  g_ui_cfg_loaded;
 volatile uint32_t g_ui_cfg_saves;
 volatile int32_t  g_ui_cfg_status;
+volatile uint32_t g_ui_key_log[16];
+volatile uint32_t g_ui_key_log_idx;
+volatile uint32_t g_ui_key_raw_last;
+volatile uint32_t g_ui_boot_csr;
 
 static OS_STK s_stk_ui[SAMPLE_TASK_STK_SIZE];       /* 与采样任务同尺寸，够用 */
 static OS_STK s_stk_key[SAMPLE_TASK_STK_SIZE];
@@ -378,6 +385,10 @@ static int ui_draw_page(uint32_t page)
             p[n] = '\0';
             text_if_visible(4, GFX_H - 10, p, GFX_TEXT_SCALE_SMALL, GFX_COLOR_FG);
         }
+        /* 底部常驻操作提示：按键功能得让人看得见。
+         * 不然"按一下屏就黑"只会被当成死机——这一点是实测踩出来的。 */
+        text_if_visible(64, GFX_H - 10, "L/R:page DOWN:rate UP hold:BL",
+                        GFX_TEXT_SCALE_SMALL, GFX_COLOR_DIM);
 
         switch (page) {
         case 0: page_env(y, 18); break;
@@ -398,6 +409,16 @@ static int ui_draw_page(uint32_t page)
     g_ui_frame_us = (DWT_NowCycles() - t0) / DWT_CyclesPerUs();
     (void)page;
     return 0;
+}
+
+/** @brief 切换背光（长按 UP 触发） */
+static void ui_toggle_backlight(void)
+{
+    const uint32_t st = s_ui_state ^ UI_BACKLIGHT_BIT;
+
+    s_ui_state = st | UI_DIRTY_BIT;
+    g_ui_backlight = ((st & UI_BACKLIGHT_BIT) != 0u) ? 1 : 0;
+    Lcd_Backlight(g_ui_backlight);
 }
 
 /* ------------------------------------------------------------------ 配置持久化 */
@@ -526,11 +547,11 @@ static void ui_apply_event(key_event_t ev)
     case KEY_EVENT_KEY1:                                /* DOWN：换刷新率 */
         rate = (rate + 1u) % 3u;
         break;
-    case KEY_EVENT_UP:                                  /* UP：背光开关 */
-        st ^= UI_BACKLIGHT_BIT;
-        g_ui_backlight = ((st & UI_BACKLIGHT_BIT) != 0u) ? 1 : 0;
-        Lcd_Backlight(g_ui_backlight);
-        break;
+    case KEY_EVENT_UP:
+        /* UP 短按不动作：背光要长按 1 秒（见 Task_Key）。
+         * 原来短按就切背光，误触一下整块屏就黑了，屏是唯一输出，
+         * 灭了以后用户什么都看不到，看起来像死机。 */
+        return;
     default:
         return;
     }
@@ -549,7 +570,33 @@ static void Task_Key(void *pdata)
     for (;;) {
         key_event_t ev = KEY_Scan();
 
+        g_ui_key_raw_last = KEY_ReadRaw();
+
         if (ev != KEY_EVENT_NONE) {
+            /* 先记日志再处理：万一某个动作把系统搞挂了，原因还留在这里 */
+            g_ui_key_log[g_ui_key_log_idx % 16u] =
+                ((uint32_t)ev << 8) | (uint32_t)g_ui_key_raw_last;
+            g_ui_key_log_idx++;
+
+            /* UP 是长按动作：按住满 1 秒才切背光 */
+            if (ev == KEY_EVENT_UP) {
+                const uint32_t t0 = OSTimeGet();
+
+                while ((KEY_ReadRaw() & 0x08u) != 0u) {
+                    if ((OSTimeGet() - t0) >= UI_BACKLIGHT_HOLD_MS) {
+                        ui_toggle_backlight();
+                        break;
+                    }
+                    OSTimeDlyHMSM(0u, 0u, 0u, 10u);
+                }
+                /* 等松开，避免松手瞬间被当成新的一次按下 */
+                while ((KEY_ReadRaw() & 0x08u) != 0u) {
+                    OSTimeDlyHMSM(0u, 0u, 0u, 10u);
+                }
+                OSTimeDlyHMSM(0u, 0u, 0u, KEY_SCAN_PERIOD_MS);
+                continue;
+            }
+
             ui_apply_event(ev);
             ui_settings_save();     /* 约 3 ms 的 Flash 写，发生在按键之后 */
         }
@@ -612,6 +659,12 @@ int Ui_Init(void)
     (void)ui_state_selftest();
 
     Fft_Init();
+
+    /* 记下复位原因再清标志：RCC_CSR 的各位"置位后只能软件清"，
+     * 不清的话下次看到的是累积值，分不清这一次是什么原因 */
+    g_ui_boot_csr = RCC->CSR;
+    RCC->CSR |= RCC_CSR_RMVF;
+
     (void)Cfg_Init();
     g_ui_cfg_loaded = ui_settings_load();
     if (g_ui_cfg_loaded == 0) {

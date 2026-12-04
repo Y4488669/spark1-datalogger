@@ -48,6 +48,13 @@ extern volatile int32_t  g_ui_cfg_loaded;    /* 启动时是否从 Flash 读到�
 extern volatile uint32_t g_ui_cfg_saves;     /* 保存配置的次数 */
 extern volatile int32_t  g_ui_cfg_status;    /* 最近一次保存的返回码 */
 
+/* 按键排障：记录每次事件时的原始引脚字节（bit0..3 = KEY0,KEY1,KEY2,UP，1 = 按下）。
+ * 怀疑"按 DOWN 却出现别的动作"时，看这里能分清是硬件位序、消抖还是映射的问题。 */
+extern volatile uint32_t g_ui_key_log[16];   /* (事件 << 8) | 原始字节 */
+extern volatile uint32_t g_ui_key_log_idx;
+extern volatile uint32_t g_ui_key_raw_last;
+extern volatile uint32_t g_ui_boot_csr;      /* 启动时的 RCC_CSR（复位原因） */
+
 #ifdef __cplusplus
 }
 #endif

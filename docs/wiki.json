@@ -55,7 +55,8 @@
     "build/**",
     "**/__pycache__/**",
     "scripts/wiki/**",
-    "vendor/**"
+    "vendor/**",
+    "笔记/**"
   ],
   "dir_budgets": {
     "dev/*": 50,
