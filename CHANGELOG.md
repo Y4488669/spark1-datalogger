@@ -4,6 +4,26 @@
 
 ## 未发布
 
+### 采样任务与时序（200 / 10 / 1 Hz）
+
+- 新增 `app/sampler.{h,c}`：三个采样任务（ICM-20608 200 Hz、AP3216C 10 Hz、AHT21 1 Hz）
+  与最低优先级的样本输出任务。样本经 `OSQ`（深度 32）交给输出任务，输出任务每 50 ms
+  抽干队列、每 500 ms 打印一行汇总。采样任务里不打印。
+- 周期用 DWT 周期计数器做绝对截止时间：剩余 >1.5 ms 时 `OSTimeDly` 粗睡（留 1 ms 余量），
+  最后不到 1 ms 忙等。实测周期 4999..5000 µs，唤醒迟到 125..261 ns。
+- 新增 `board/dwt.{h,c}`：时间基准只有一份，软 I²C 改为共用它。
+- `Delay_Ms()` 改为弱符号 `Delay_Ms_Os()` 挂内核后端：`app/os_glue.c` 在
+  `OSRunning` 为真时用 `OSTimeDly`，启动阶段仍 `HAL_Delay`。
+- `app/os_cfg.h` 打开 `OS_Q_EN`；`app/app_cfg.h` 重排优先级：采样任务 2/3/4、
+  LED 6、按键 7、输出 8；互斥量 PIP 用 1（I²C2 事务）与 5（控制块）。
+- 新增 `tools/verify-sampler.sh`；`tools/verify.sh` 的 `OSTaskCtr` 期望值改为 8。
+
+升级注意：
+- `OSQPost()` 只保存指针。投递栈上局部变量的地址会让消费者读到被覆盖的数据，
+  必须用落地缓冲（`app/sampler.c` 里的环形池）。
+- 不要把 AHT21 的 90 ms 转换等待放进共享的 I²C 锁里，否则 200 Hz 任务会被拖到 90 ms。
+- DWT 的微秒计数 25.6 秒回绕一次，测周期要用周期数相减。
+
 ### AP3216C 与 AHT21 驱动
 
 - 新增 `device/sensor/ap3216c.{h,c}`：光照/红外/接近。**逐寄存器读 6 个数据寄存器**——

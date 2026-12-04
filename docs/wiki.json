@@ -72,7 +72,8 @@
       "tools/check-static.sh",
       "tools/verify-fpu.sh",
       "tools/verify-bus.sh",
-      "tools/verify-sensor.sh"
+      "tools/verify-sensor.sh",
+      "tools/verify-sampler.sh"
     ]
   },
   "verification": {

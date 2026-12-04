@@ -11,7 +11,8 @@
 # 用法： ./tools/verify.sh [build/Debug/spark1_ucos_ii_led.elf]
 #
 # 覆盖的验收条目（docs/requirements/uos-led-demo.md）：
-#   UOS-01.1  OSRunning = 1，OSTaskCtr = 4
+#   UOS-01.1  OSRunning = 1，OSTaskCtr = 8（LED/KEY/三个采样/输出/统计/空闲）
+#   DL-07.x   采样任务数、队列深度、两个互斥量的 PIP 配置（读 ELF 符号与常量）
 #   UOS-01.2  OSRdyTbl 能观察到"只有空闲任务就绪"
 #   UOS-01.3  OSIdleCtr 在变化
 #   UOS-01.4  OSStatRdy = 1，能读出 OSCPUUsage
@@ -170,7 +171,7 @@ taskctr=$(( taskctr & 0xFF ))
 running=$(rd32 $(printf '0x%x' $(( 0x$base + 5 ))))
 running=$(( running & 0xFF ))
 chk "OSRunning" "$running" "1"
-chk "OSTaskCtr (idle+stat+LED+KEY)" "$taskctr" "4"
+chk "OSTaskCtr (idle+stat+LED+KEY+3 采样+输出)" "$taskctr" "8"
 
 # 注意：OSStatTask 每秒会把 OSIdleCtr 清零（OSIdleCtrRun = OSIdleCtr; OSIdleCtr = 0;），
 # 所以不能比较两次大小，只能看它在变化（证明空闲任务在跑）

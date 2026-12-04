@@ -61,6 +61,8 @@ set(INCLUDE_DIRS
 set(APP_SOURCES
     app/main.c
     app/app.c
+    app/os_glue.c                       # Delay_Ms 的内核后端（强符号）
+    app/sampler.c                       # 三个采样任务 + 样本输出任务
 )
 
 # 所有固件共用：中断向量处理、板级启动（Board_Init + SYS_INIT 注册）、时钟、按键
@@ -73,6 +75,7 @@ set(COMMON_SOURCES
     board/board.c
     board/clock.c
     board/delay.c
+    board/dwt.c
     board/key.c
     board/uart.c
 )

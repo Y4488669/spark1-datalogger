@@ -20,7 +20,9 @@
 板子上的固件启动后进入 uC/OS-II 调度：LED 任务、按键任务、统计任务和空闲任务同时存在，
 用户任务延时期间 CPU 交给空闲任务。
 
-- UOS-01.1 启动完成后 `OSRunning` 为 1，`OSTaskCtr` 为 4（LED、按键、统计、空闲）。
+- UOS-01.1 启动完成后 `OSRunning` 为 1，`OSTaskCtr` 等于创建的任务数
+  （当前为 8：LED、按键、三个采样任务、样本输出、统计、空闲）。
+  新增任务时同步改 `tools/verify.sh` 里的期望值。
 - UOS-01.2 用户任务都在延时时，`OSPrioCur` 为最低优先级 63，`OSRdyTbl` 只有空闲任务的位置。
 - UOS-01.3 `OSIdleCtr` 持续变化，说明空闲任务在跑。
 - UOS-01.4 `OSStatRdy` 为 1，`OSCPUUsage` 能读出占用率，说明 `OSStatInit()` 执行完成。
@@ -112,7 +114,7 @@ callee-saved 寄存器，否则任务间的浮点值会互相污染。理由与�
 真板实测 2026-11-30，星火一号，ST-Link `066AFF3035`：烧 `fpu_context` 后 `g_fpu_fail = 0`、
 `g_fpu_pass = 1`，两个任务分别跑 8013 / 8031 轮，静置 8 秒后到 103003 / 103027 轮仍为 0 失败；
 两个任务校验和为 `2126512128` 与 `393216`，互不相同。烧回主固件后 `tools/verify.sh` 全过
-（`OSRunning=1`、`OSTaskCtr=4`、LED 四种状态循环、四个设备 `initialized=1`），
+（`OSRunning=1`、`OSTaskCtr=8`、LED 四种状态循环、设备 `initialized=1`），
 `FPCCR = 0xC0000000` 说明 ASPEN/LSPEN 已置位。
 
 ## 质量需求

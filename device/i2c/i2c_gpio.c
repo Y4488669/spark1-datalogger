@@ -18,30 +18,15 @@
 
 #include "device/i2c/i2c_gpio.h"
 
+#include "board/dwt.h"      /* 时间基准只有一份，DWT_Init() 幂等 */
+
 /* ---------------------------------------------------------------- DWT 延时 */
-
-static uint32_t s_cycles_per_ns_num;    /* 每 ns 的周期数 × 1000，避免浮点 */
-static int      s_dwt_ready;
-
-static void dwt_delay_init(void)
-{
-    if (s_dwt_ready) {
-        return;
-    }
-    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
-    DWT->CYCCNT = 0u;
-    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
-
-    /* SystemCoreClock 单位 Hz = 周期/秒；每 ns 的周期数 = SystemCoreClock / 1e9。
-     * 为了避免浮点，存成 (周期数 × 1000) / ns 的整数形式。 */
-    s_cycles_per_ns_num = (uint32_t)(SystemCoreClock / 1000000u);   /* 周期/µs */
-    s_dwt_ready = 1;
-}
 
 /** @brief 忙等 ns 纳秒（用 DWT 周期计数器，误差几个周期） */
 static void dwt_delay_ns(uint32_t ns)
 {
-    uint32_t cycles = (ns * s_cycles_per_ns_num) / 1000u;
+    /* 每 µs 的周期数已知，ns → 周期就写成 (ns * 周期/µs) / 1000，避免浮点 */
+    uint32_t cycles = (ns * DWT_CyclesPerUs()) / 1000u;
 
     if (cycles == 0u) {
         cycles = 1u;
@@ -214,7 +199,7 @@ int i2c_gpio_init(const struct device *dev)
         return -EINVAL;
     }
 
-    dwt_delay_init();
+    DWT_Init();
 
     /* 开漏 + 上拉：写 1 = 释放总线 */
     rc = gpio_pin_configure(cfg->gpio, cfg->scl, GPIO_OUTPUT | GPIO_OPEN_DRAIN | GPIO_PULL_UP);

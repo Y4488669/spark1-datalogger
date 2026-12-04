@@ -37,6 +37,8 @@
 #                 不出现 double
 #   DL-05.4~05    AP3216C 逐寄存器读（不 burst）、剥掉 PS 标志位、输出原始计数
 #   DL-06.1~04    AHT21 有 0x71/0xBE/0xE1/0xAC 序列、整数运算、无 double
+#   DL-07.1~07    采样任务：三个任务都已创建、优先级与栈来自 app_cfg.h、
+#                 样本有落地缓冲（不投栈变量）、时序用 DWT、周期用周期数相减
 #   UOS-10.4      硬浮点构建：ABI 标注 VFP、PendSV 里有 S16-S31 存取、
 #                 OSTaskStkInit 预留 16 字、EARLY 级使能 FPU
 
@@ -370,6 +372,38 @@ chk "DL-06.4 整数运算，无 float/double" \
 chk "驱动统一用 Delay_Ms 而不是 HAL_Delay" \
     "$( { code_lines device/sensor/icm20608.c; code_lines $AP; code_lines $AH; } \
         | grep -c 'HAL_Delay' || true)" "0"
+
+echo
+echo "--- DL-07 采样任务与时序 ---"
+SM=app/sampler.c
+chk "DL-07.1 创建了三个采样任务 + 输出任务" \
+    "$(for f in Task_SampleFast Task_SampleMed Task_SampleSlow Task_SampleOut; do code_lines $SM | grep -q "OSTaskCreate($f" && echo -n y; done)" "yyyy"
+chk "DL-07.1 优先级与栈大小来自 app_cfg.h" \
+    "$(for f in SAMPLE_FAST_TASK_PRIO SAMPLE_MED_TASK_PRIO SAMPLE_SLOW_TASK_PRIO \
+                   SAMPLE_OUT_TASK_PRIO SAMPLE_TASK_STK_SIZE SAMPLE_OUT_TASK_STK_SIZE \
+                   SAMPLE_QUEUE_DEPTH; do code_lines $SM | grep -q "$f" && echo -n y; done)" "yyyyyyy"
+chk "DL-07.3 样本有落地缓冲（不投栈变量）" \
+    "$(ge "$(code_lines $SM | grep -c 's_pool')" 3)" "yes"
+chk "DL-07.3 没有 &msg 形式的投递" \
+    "$(code_lines $SM | grep -cE 'OSQPost\([^,]+, *&msg' || true)" "0"
+chk "DL-07.2 时序用 DWT 周期计数器" \
+    "$(ge "$(code_lines $SM | grep -c 'DWT_NowCycles')" 5)" "yes"
+chk "DL-07.2 周期用周期数相减（不是 µs）" \
+    "$(code_lines $SM | grep -c 'now_cyc - prev_cyc' || true)" "1"
+chk "DL-07.5 互斥量 PIP 有编译期检查" \
+    "$(code_lines $SM | grep -c 'I2C_MUTEX_PRIO >= SAMPLE_FAST_TASK_PRIO' || true)" "1"
+chk "DL-07.5 AHT21 独占 I2C3，不占 I2C2 的锁" \
+    "$(code_lines $SM | sed -n '/Task_SampleSlow/,/^}/p' | grep -c 'sampler_fetch' || true)" "0"
+chk "os_glue 用 OSRunning 区分启动阶段与任务态 (DL-07.7)" \
+    "$(code_lines app/os_glue.c | grep -c 'OSRunning' || true)" "1"
+chk "DL-07.7 Delay_Ms 有内核后端（弱符号）" \
+    "$(code_lines board/delay.c | grep -c 'weak.*Delay_Ms_Os' || true)" "1"
+chk "DL-07.6 采样任务里没有串口打印" \
+    "$( { code_lines $SM | sed -n '/Task_SampleFast/,/^}/p'
+         code_lines $SM | sed -n '/Task_SampleMed/,/^}/p'
+         code_lines $SM | sed -n '/Task_SampleSlow/,/^}/p'; } | grep -c 'Log_Printf' || true)" "0"
+chk "DL-07.6 输出任务每 50 ms 抽干队列" \
+    "$(code_lines $SM | grep -c 'OSTimeDly(50u)' || true)" "1"
 
 echo
 echo "--- UOS-10 硬浮点移植层（读源码与构建产物）---"

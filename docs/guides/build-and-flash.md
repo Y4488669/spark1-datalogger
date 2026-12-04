@@ -82,6 +82,7 @@ STM32_Programmer_CLI -c port=SWD -w build/Debug/spark1_ucos_ii_led.hex -v -rst
 | 固件 | 脚本 | 看什么 |
 |---|---|---|
 | `spark1_ucos_ii_led.elf` | `./tools/verify.sh` | 时钟、节拍、内核状态、设备、LED 输出 |
+| `spark1_ucos_ii_led.elf` | `./tools/verify-sampler.sh` | 采样任务速率、周期抖动、队列丢样 |
 | `bus_scan.elf` | `./tools/verify-bus.sh` | 两条 I²C 总线上的器件地址 |
 | `fpu_context.elf` | `./tools/verify-fpu.sh` | 浮点上下文保存是否正确 |
 | `sensor_read.elf` | `./tools/verify-sensor.sh` | 三颗传感器读数（需板子静止） |
