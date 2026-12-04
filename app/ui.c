@@ -84,7 +84,9 @@ static OS_STK s_stk_ui[SAMPLE_TASK_STK_SIZE];       /* 与采样任务同尺寸�
 static OS_STK s_stk_key[SAMPLE_TASK_STK_SIZE];
 
 /* 刷新率档位 */
-static const uint32_t s_rate_hz[] = { 30u, 10u, 2u };
+/* 三档刷新率。最高档取 15 Hz 而不是 30 Hz：一页实际要 35 ms（推屏 13.4 ms + 图元 +
+ * 被 I²C 采样抢占），上限约 28 Hz，设 30 Hz 只会让界面任务占满一个核、把按键挤慢。 */
+static const uint32_t s_rate_hz[] = { 15u, 10u, 2u };
 
 /* ------------------------------------------------------------------ 小工具 */
 
@@ -448,7 +450,9 @@ static void ui_toggle_backlight(void)
  *    128 KB（约 1~2 秒）。所以只在用户按键改变设置后保存，不做周期保存。
  */
 #define UI_CFG_MAGIC    0x314C4453u     /* "SDL1" */
-#define UI_CFG_VERSION  1u
+/* 版本 2：刷新率档位改成 15/10/2 Hz，且页号不再持久化。
+ * 旧记录被忽略，上电回到默认（页 0、10 Hz、背光开）。 */
+#define UI_CFG_VERSION  2u
 
 typedef struct {
     uint32_t magic;
