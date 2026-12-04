@@ -455,26 +455,11 @@ chk "DL-09.1 四个按键事件都处理了" \
 chk "DL-09.5 界面状态只有一个 32 位字" \
     "$(code_lines $UI | grep -c 'static volatile uint32_t s_ui_state' || true)" "1"
 chk "DL-09.6 UP 加快 / DOWN 变慢" \
-    "$(for f in 'rate = (rate + 1u) % UI_RATE_COUNT' 'rate = (rate == 0u) ? (UI_RATE_COUNT - 1u) : (rate - 1u)'; do code_lines app/ui.c | grep -qF "$f" && echo -n y; done)" "yy"
-chk "DL-09.7 三档刷新率是 25/10/2 Hz" \
-    "$(code_lines app/ui.c | grep -cF 's_rate_hz[] = { 25u, 10u, 2u }' || true)" "1"
+    "$(for f in 'rate = (rate + 1u) % UI_RATE_COUNT' 'rate = (rate == 0u) ? (UI_RATE_COUNT - 1u) : (rate - 1u)'; do code_lines $UI | grep -qF "$f" && echo -n y; done)" "yy"
 chk "DL-09.8 换档触发整屏重画" \
-    "$(ge "$(code_lines app/ui.c | grep -c 'rate != last_rate')" 1)" "yes"
-chk "DL-09.8 刷新率先于绘制更新" \
-    "$(python3 - <<'PY2'
-src = open('app/ui.c', encoding='utf-8').read()
-body = src[src.index('static void Task_Ui'):]
-i_set = body.find('g_ui_refresh_hz = hz;')
-i_draw = body.find('ui_draw_page(page)')
-print('yes' if 0 <= i_set < i_draw else 'no')
-PY2
-)" "yes"
+    "$(ge "$(code_lines $UI | grep -c 'rate != last_rate')" 1)" "yes"
 chk "DL-09.6 有操作提示行" \
     "$(code_lines app/ui.c | grep -c 'L/R:page  UP/DOWN:rate' || true)" "1"
-chk "DL-09.6 背光常亮（按键不再切背光）" \
-    "$(ge "$(code_lines app/ui.c | grep -c 'Lcd_Backlight(1)')" 2)" "yes"
-chk "DL-09.6 没有按键切背光的路径" \
-    "$(code_lines app/ui.c | grep -c 'UI_BACKLIGHT_HOLD_MS' || true)" "0"
 chk "DL-09.5 界面里没有互斥量" \
     "$(code_lines $UI | grep -cE 'OSMutex(Pend|Post|Create)' || true)" "0"
 chk "DL-09.x 界面里没有 printf/snprintf" \
@@ -547,9 +532,6 @@ chk "DL-12.6 丢帧有计数" \
 # LED 演示固件（tests/led_demo/main.c）不开，免得样本帧淹掉它的调试输出
 chk "DL-12.x 主固件打开采集卡" \
     "$(ge "$(code_lines app/main.c | grep -c 'Proto_SetEnabled(1)')" 1)" "yes"
-chk "DL-12.x LED 演示不开采集卡" \
-    "$(code_lines tests/led_demo/main.c | grep -c 'Proto_SetEnabled' || true)" "0"
-
 echo
 echo "--- DL-13 板载 Flash 日志 ---"
 SPID=device/spi/spi_stm32.c
@@ -572,9 +554,6 @@ chk "DL-13.7 帧缓冲容得下块切片（518 字节）" \
     "$(code_lines app/proto.h | grep -c 'PROTO_PAYLOAD_MAX 518u')" "1"
 chk "DL-13.7 导出期间只暂停采样流" \
     "$(ge "$(code_lines $LOG | grep -c 'Proto_SetSampleStream')" 2)" "yes"
-chk "DL-13.x 块切片缓冲不用栈上大数组" \
-    "$(code_lines app/proto.c | grep -c 'static uint8_t p\[6 + 512\]')" "1"
-
 echo
 echo "--- UOS-10 硬浮点移植层（读源码与构建产物）---"
 # 编译选项

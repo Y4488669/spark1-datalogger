@@ -36,7 +36,7 @@
 #   UOS-05.1  build/Debug 下 .elf/.hex/.bin 三件套存在
 #   UOS-05.3 UOS-07.1 UOS-07.2  输出逐项含实际值与期望值，读数用 HotPlug 不复位
 #
-# 按键的实际效果（UOS-04.1 ~ UOS-04.3）需要人工按下按键，脚本只打印 s_ctrl 供核对。
+# 按键的实际效果需要人工按下按键（界面页号/刷新率会变，读 g_ui_page / g_ui_refresh_hz 可核对）。
 #
 
 set -u
@@ -171,13 +171,8 @@ taskctr=$(( taskctr & 0xFF ))
 running=$(rd32 $(printf '0x%x' $(( 0x$base + 5 ))))
 running=$(( running & 0xFF ))
 chk "OSRunning" "$running" "1"
-# 任务数随固件不同：主固件还带三个采样任务 + 输出 + 日志；
-# LED 演示固件只有 LED/KEY/统计/空闲四个
-if [ -n "$(sym g_samp_fast_count)" ]; then
-    chk "OSTaskCtr（idle+stat+界面/KEY+3 采样+输出+日志）" "$taskctr" "9"
-else
-    chk "OSTaskCtr（idle+stat+LED+KEY）" "$taskctr" "4"
-fi
+# 主固件的任务：空闲、统计、界面、按键、三个采样、样本输出、日志 = 9
+chk "OSTaskCtr（idle+stat+界面+KEY+3 采样+输出+日志）" "$taskctr" "9"
 
 # 注意：OSStatTask 每秒会把 OSIdleCtr 清零（OSIdleCtrRun = OSIdleCtr; OSIdleCtr = 0;），
 # 所以不能比较两次大小，只能看它在变化（证明空闲任务在跑）
@@ -201,13 +196,7 @@ for _i in 1 2 3 4 5; do
     fi
     sleep 0.1
 done
-# 这条只对 LED 演示固件有意义（它的任务大部分时间在睡，能抓到空闲态）。
-# 主固件有界面与采样任务在跑，OSPrioCur 基本不会落在 63。
-if [ -n "$(sym s_ctrl)" ]; then
-    chk "观察到只有空闲任务就绪 (OSPrio=63)" "$idle_only" "yes"
-else
-    printf "  %-34s %s（主固件常有任务就绪，此条不适用）\n" "OSPrioCur 采样值" "$idle_only"
-fi
+printf "  %-34s %s（主固件常有任务就绪，取值仅供参考）\n" "OSPrioCur 采样值" "$idle_only"
 
 statrdy=$(rd32 $(printf '0x%x' $(( 0x$(sym OSStatRdy) ))))
 chk "OSStatRdy (OSStatInit 已完成)" "$statrdy" "1"
@@ -221,26 +210,6 @@ if [ -n "$tcb" ]; then
     dly=$(( dly & 0xFFFF ))
     printf "  %-34s %s\n" "Task_LED.OSTCBDly (0..500)" "$dly"
     chk "LED 任务在 OSTimeDly(500) 循环里" "$( [ "$dly" -le 500 ] && echo yes || echo no )" "yes"
-fi
-
-# ---------------------------------------------------------------- LED / 界面
-# 共享控制块 s_ctrl 只存在于 LED 演示固件（tests/led_demo）；
-# 主固件是 datalogger，没有 LED 任务，改成检查界面是否在刷新。
-sc=$(sym s_ctrl)
-if [ -n "$sc" ]; then
-    w=$(rd "0x$sc" 8 | awk '{print $1, $2}')
-    w0=$(echo "$w" | awk '{print $1}'); w1=$(echo "$w" | awk '{print $2}')
-    # 注意：ARM EABI 默认 -fshort-enums，led_mode_t 只占 1 字节，
-    # 所以内存布局是 { u8 mode; u8 pad; u16 delay_ms; u8 paused; }
-    mode=$((   0x$w0         & 0xFF ))
-    dly=$((   (0x$w0 >> 16)  & 0xFFFF ))
-    paused=$(( 0x$w1         & 0xFF ))
-    echo
-    echo "--- 共享控制块 s_ctrl（按键修改的就是它）---"
-    printf "  %-34s %s  (0=TRIO 1=红闪 2=蓝闪 3=交替 4=SOS)\n" "mode" "$mode"
-    printf "  %-34s %s ms\n" "delay_ms" "$dly"
-    printf "  %-34s %s\n" "paused (1=暂停)" "$paused"
-    chk "delay_ms 在 100..1000 之间" "$( [ "$dly" -ge 100 ] && [ "$dly" -le 1000 ] && echo yes || echo no )" "yes"
 fi
 
 # ---------------------------------------------------------------- 设备框架
@@ -283,36 +252,14 @@ for pair in "dev_led_red:UOS-LED-R" "dev_led_blue:UOS-LED-B" "dev_gpiof:GPIOF" "
     chk "$label 初始化成功 (DEV-01.5)" "$init/$res" "1/0"
 done
 
-if [ -n "$sc" ]; then
-    echo
-    echo "--- LED 实际输出（ODR，采 8 次，每次间隔 0.7s）---"
-    declare -A seen
-    for i in $(seq 1 8); do
-        odr=$(rd32 0x40021414)
-        [ -z "$odr" ] && { sleep 0.7; continue; }
-        r=$(( (odr >> 12) & 1 )); b=$(( (odr >> 11) & 1 ))
-        printf "    ODR=0x%08x  红=%s 蓝=%s\n" "$odr" \
-            "$( [ $r -eq 0 ] && echo 亮 || echo 灭 )" "$( [ $b -eq 0 ] && echo 亮 || echo 灭 )"
-        seen["$r$b"]=1
-        sleep 0.7
-    done
-    n=${#seen[@]}
-    chk "采集到 $n 种 LED 状态 (>=2 说明在闪)" \
-        "$( [ "${n:-0}" -ge 2 ] && echo yes || echo no )" "yes"
-else
-    # 主固件（datalogger）没有 LED 任务：改成确认界面在持续刷新
-    echo
-    echo "--- 界面刷新（主固件没有 LED 任务）---"
-    ba=$(sym g_ui_pages)
-    up1=$(rd32 "0x$ba")
-    sleep 1
-    up2=$(rd32 "0x$ba")
-    if [ -n "$up1" ] && [ -n "$up2" ]; then
-        printf "  %-34s %s -> %s\n" "g_ui_pages" "$up1" "$up2"
-        chk "界面在持续刷新" \
-            "$( [ "$up2" -gt "$up1" ] && echo yes || echo no )" "yes"
-    fi
-fi
+echo
+echo "--- 界面刷新 ---"
+ba=$(sym g_ui_pages)
+up1=$(rd32 "0x$ba")
+sleep 1
+up2=$(rd32 "0x$ba")
+printf "  %-34s %s -> %s\n" "g_ui_pages" "$up1" "$up2"
+chk "界面在持续刷新" "$( [ "${up2:-0}" -gt "${up1:-0}" ] && echo yes || echo no )" "yes"
 
 echo
 fail=$((fail + artifacts_fail))

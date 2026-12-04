@@ -71,17 +71,11 @@
     "tests": [
       "tools/verify.sh",
       "tools/check-static.sh",
-      "tools/verify-fpu.sh",
-      "tools/verify-bus.sh",
-      "tools/verify-sensor.sh",
       "tools/verify-sampler.sh",
-      "tools/verify-lcd.sh",
       "tools/verify-ui.sh",
-      "tools/verify-cfg.sh",
       "tools/verify-fft.sh",
       "tools/verify-acquire.py",
       "tools/dl_acquire.py",
-      "tools/verify-flash.sh",
       "tools/verify-log.sh",
       "tools/log_dump.py"
     ]
@@ -91,22 +85,7 @@
       "docs/guides/*"
     ]
   },
-  "reconcile": [
-    {
-      "name": "led-modes",
-      "docs": [
-        "docs/overview.md"
-      ],
-      "doc_pattern": "(LED_MODE_[A-Z_]+)",
-      "code": [
-        "tests/led_demo/app.c"
-      ],
-      "code_pattern": "(LED_MODE_[A-Z_]+)",
-      "ignore": [
-        "LED_MODE_COUNT"
-      ]
-    }
-  ],
+  "reconcile": [],
   "verify": {
     "commands": [
       {

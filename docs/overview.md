@@ -38,12 +38,12 @@ PendSV 固定保存 `S16-S31`，`S0-S15/FPSCR` 由硬件懒惰压栈，每条栈
 | 基础设施 | 初始化引擎：init entry、级别、`SYS_INIT()` | `core/` |
 | 设备框架 | 设备对象、`gpio`/`led`/`i2c`/`sensor`/`display` 子系统 | [device/README.md](../device/README.md) |
 | 板级支持 | 时钟、节拍、按键、串口日志、DWT 时间基准、LCD 总线（FSMC）、配置存储、设备实例表 | `board/` |
-| 应用 | 主固件：三传感器采样 + 四页界面 + 日志（`app/`）；LED 演示：`tests/led_demo/` | `app/`、`tests/` |
+| 应用 | 三传感器采样 + 四页界面 + 日志 | `app/` |
 | 移植层 | Cortex-M4 上下文切换与临界区 | `uCOS-II/Ports/` |
 | 内核 | uC/OS-II 本体，不修改 | `uCOS-II/Source/` |
 | 启动与器件 | CMSIS、启动文件、HAL 包（第三方） | `vendor/stm32/` |
 | 构建 | CMake 工程、工具链、链接脚本 | `CMakeLists.txt`、`cmake/`、`STM32F407ZGTx_FLASH.ld` |
-| 验证 | 构建期静态检查、运行时自检、对照固件 | `tools/`、`tests/bringup_led/` |
+| 验证 | 构建期静态检查 + 读真板寄存器的运行时自检 | `tools/` |
 
 ### 任务划分
 
@@ -187,5 +187,6 @@ PendSV 中保存与恢复 R4-R11。
 [排障手册](guides/troubleshooting.md#读到的变量像上次运行的残留)。
 
 **先跑对照固件区分层次。** 现象可疑但不确定是内核问题还是板级问题时，烧
-`tests/bringup_led/bringup_led.c`（`bringup_led` 目标，纯 HAL 点灯，不跑 uC/OS-II）。
+一个纯 HAL 点灯的最小固件（不跑 uC/OS-II）。它已在项目收尾时删除——
+需要时用 git 历史里的版本，用来把"板级问题"与"移植层问题"分开。
 它正常而主固件不正常，问题就在应用或移植层；两者都不正常，问题在板级、时钟或工具链。

@@ -250,7 +250,7 @@ AHT 999783 µs、间隔 100% 落在 ±1 ms 内；固件侧投递失败 0、断�
 本轮到此为止，代码都在 `main` 上、全部已提交，`check`/`build`/`static` 三条全过。
 
 **目录已经归位**：`app/main.c` 就是 datalogger 的入口（主固件），LED/按键演示移到
-`tests/led_demo/`（`led_demo` 目标）；其余自检固件都在 `tests/` 下，
+`（已删除）`（`led_demo` 目标）；其余自检固件都在 `tests/` 下，
 原来那个 `samples/` 名字容易让人以为是"示例代码"。
 
 **板上当前跑的是 `spark1_datalogger`**（三传感器 200/10/1 Hz 采样 + 四页界面 +

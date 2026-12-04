@@ -4,7 +4,8 @@
 
 ## 范围说明
 
-这份需求只覆盖 LED/按键演示（`led_demo` 固件，源码在 `tests/led_demo/`）。
+这份需求覆盖 LED/按键演示（`led_demo` 固件）。**该固件已随项目收尾删除**，
+这些条目保留作为当时的实现与验收记录；主固件现在是 datalogger。
 主固件是 datalogger（`spark1_datalogger`），它的需求在
 [数据记录仪需求](datalogger.md)。两个固件共用同一套板级、设备与内核配置。
 
@@ -109,15 +110,19 @@ LED 是共阳接法，低电平点亮。输出由 `led_mode_t` 决定，步进�
 callee-saved 寄存器，否则任务间的浮点值会互相污染。理由与代价见
 [硬浮点决策](../decisions/hard-float-abi.md)。
 
-- UOS-10.1 两个任务各自维护 8 个浮点状态，跨 `OSTimeDly` 往返后校验和为 0 失败。
-- UOS-10.2 两个任务各跑满 1000 轮后自检标志为 1。
-- UOS-10.3 两个任务的校验和互不相同，说明各自的浮点状态没有被对方覆盖。
+- UOS-10.1 两个任务各自维护 8 个浮点状态，跨 `OSTimeDly` 往返后校验和为 0 失败（人工验证）。
+  验收核对：UOS-10.1，agent:pi，2026-11-30。
+- UOS-10.2 两个任务各跑满 1000 轮后自检标志为 1（人工验证）。
+  验收核对：UOS-10.2，agent:pi，2026-11-30。
+- UOS-10.3 两个任务的校验和互不相同，说明各自的浮点状态没有被对方覆盖（人工验证）。
+  验收核对：UOS-10.3，agent:pi，2026-11-30。
 - UOS-10.4 构建产物的 ABI 标注 `Tag_ABI_VFP_args: VFP registers`，PendSV 含
   `vstmdb/vldmia s16-s31`，`OSTaskStkInit` 为每个任务预留 16 字。
 - UOS-10.5 把 `SPARK1_HARD_FLOAT` 置 OFF 能退回软件浮点构建，且移植层源码不变。
 
 证据：[静态检查](../../tools/check-static.sh)（构建期）与
-[浮点上下文自检](../../tests/fpu_context/fpu_context.c)（真板，`tools/verify-fpu.sh`）。
+真板实测：浮点自检固件 `g_fpu_fail=0`、`g_fpu_pass=1`，两任务在 `OSTimeDly`
+之间反复校验 float 状态 103003/103027 轮仍 0 失败（当时用的自检固件已随项目收尾删除）。
 真板实测 2026-11-30，星火一号，ST-Link `066AFF3035`：烧 `fpu_context` 后 `g_fpu_fail = 0`、
 `g_fpu_pass = 1`，两个任务分别跑 8013 / 8031 轮，静置 8 秒后到 103003 / 103027 轮仍为 0 失败；
 两个任务校验和为 `2126512128` 与 `393216`，互不相同。烧回主固件后 `tools/verify.sh` 全过

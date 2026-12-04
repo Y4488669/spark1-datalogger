@@ -18,22 +18,13 @@ cmake --build --preset Debug
 `Release` 预设产出 `-O2` 版本。构建完成后在 `build/<预设>/` 下生成
 `spark1_datalogger.elf`、`.hex`、`.bin`（主固件）以及各个自检/对照固件。
 
-一次构建会产出四个固件，按用途分开：
+构建只产出一个固件：
 
 | 目标 | 用途 | 需要板子 |
 |---|---|---|
-| `spark1_datalogger` | **主固件**：三传感器采样 + 四页界面 + 配置 + 频谱 + 采集卡 + 板载日志 | 是 |
-| `led_demo` | LED/按键演示（最小内核 + 任务 + 互斥量，UOS-01~04 的验收入口） | 是 |
-| `bus_scan` | 扫描两条软 I²C 总线并打印，验证串口与 I²C | 是 |
-| `fpu_context` | 浮点上下文自检（两个任务跨 `OSTimeDly` 校验 float 状态） | 是 |
-| `sensor_read` | 经 sensor v1 接口读三颗传感器（ICM-20608、AP3216C、AHT21），串口打印并把读数留在 RAM | 是 |
-| `lcd_test` | 显示屏自检：填色、条带画布、TE 计数、帧时间 | 是（能看见屏更好） |
-| `spark1_datalogger` | datalogger 应用：三传感器采样 + 三页界面 + 四键 | 是 |
-| `cfg_test` | 配置持久化自检：追加写、CRC、坏记录回退、写满擦除（**会清掉最后 128 KB**） | 是 |
-| `flash_test` | W25Q64 自检：JEDEC ID、扇区擦除、页写读回、日志层撕裂块续写 | 是 |
-| `bringup_led` | 纯 HAL 点灯的对照固件，不含 uC/OS-II | 是 |
+| `spark1_datalogger` | 主固件：三传感器采样 + 四页界面 + 配置 + 频谱 + 采集卡 + 板载日志 | 是 |
 
-构建单个目标：`cmake --build build/Debug --target <目标名>`。
+
 
 **浮点模式。** 默认 `-DSPARK1_HARD_FLOAT=ON`（`-mfloat-abi=hard -mfpu=fpv4-sp-d16`），
 移植层保存 `S16-S31`。排查"是不是移植层的问题"时可以退回软件浮点对照：
@@ -53,16 +44,9 @@ cmake -B build/soft -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake \
 cmake --build --preset flash          # 普通连接烧写
 cmake --build --preset flash-ur       # 复位状态下烧写，SWD 连不上时用
 cmake --build build/Debug --target probe        # 只读芯片信息，确认 SWD 通不通
-cmake --build build/Debug --target flash-bringup # 烧对照固件
 cmake --build build/Debug --target probe          # 只读芯片信息，确认 SWD 通不通
 
 # 自检固件没有对应的 flash 目标，直接用 CLI 烧：
-STM32_Programmer_CLI -c port=SWD -w build/Debug/bus_scan.hex -v -rst
-STM32_Programmer_CLI -c port=SWD -w build/Debug/fpu_context.hex -v -rst
-STM32_Programmer_CLI -c port=SWD -w build/Debug/sensor_read.hex -v -rst
-STM32_Programmer_CLI -c port=SWD -w build/Debug/lcd_test.hex -v -rst
-STM32_Programmer_CLI -c port=SWD -w build/Debug/cfg_test.hex -v -rst
-STM32_Programmer_CLI -c port=SWD -w build/Debug/flash_test.hex -v -rst
 ```
 
 也可以直接用命令行工具：
@@ -90,17 +74,10 @@ STM32_Programmer_CLI -c port=SWD -w build/Debug/spark1_datalogger.hex -v -rst
 | 固件 | 脚本 | 看什么 |
 |---|---|---|
 | `spark1_datalogger.elf` | `./tools/verify.sh` | 时钟、节拍、内核状态、设备（主固件） |
-| `led_demo.elf` | `./tools/verify.sh` | 同上 + LED 四态输出（这个固件才有 LED 任务） |
 | `spark1_datalogger.elf` | `./tools/verify-sampler.sh` | 采样任务速率、周期抖动、队列丢样 |
-| `bus_scan.elf` | `./tools/verify-bus.sh` | 两条 I²C 总线上的器件地址 |
-| `fpu_context.elf` | `./tools/verify-fpu.sh` | 浮点上下文保存是否正确 |
-| `sensor_read.elf` | `./tools/verify-sensor.sh` | 三颗传感器读数（需板子静止） |
-| `lcd_test.elf` | `./tools/verify-lcd.sh` | TE 脉冲数、填色/画布耗时 |
 | `spark1_datalogger.elf` | `./tools/verify-ui.sh` | 页面刷新、单页耗时、按键状态机、采样零丢样、配置恢复 |
 | `spark1_datalogger.elf` | `./tools/verify-fft.sh` | FFT 峰值 bin/幅度、计算耗时、实时频谱 |
 | `spark1_datalogger.elf` | `./tools/verify-acquire.py` | 采集卡端到端（帧率、CRC、断号、时间戳）|
-| `cfg_test.elf` | `./tools/verify-cfg.sh` | 配置存储四项（含坏记录回退与写满擦除） |
-| `flash_test.elf` | `./tools/verify-flash.sh` | W25Q64 与日志层（含撕裂块续写） |
 | `spark1_datalogger.elf` | `./tools/verify-log.sh` | 板载日志记录 + 串口导出端到端 |
 
 ⚠️ 脚本用 ELF 里的符号地址去读 RAM，**必须和板上实际烧的固件一致**。用主固件的符号去读

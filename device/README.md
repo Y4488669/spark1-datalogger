@@ -121,10 +121,6 @@ SYS_INIT(my_step, PRE_KERNEL_1, 15);
   各级起止符号、级别起始地址递增、时钟 → 节拍 → GPIO → LED 的顺序，
   以及驱动里没有手写设备字面量、没有引脚宏（不需要板子）
 - `tools/verify.sh`：读各设备的 `state.initialized`、各级 init entry 数量（需要板子）
-- `tools/verify-bus.sh`：读自检固件扫描到的 I²C 器件地址（需要板子）
-- `tools/verify-sensor.sh`：读三颗传感器经 sensor v1 接口得到的读数（需要板子，且要静止）
-- `tools/verify-lcd.sh`：读显示屏自检固件测到的 TE 脉冲数与帧时间（需要板子）
-- `tools/verify-flash.sh`：读 W25Q64 与日志层自检结果（需要板子）
 - `tools/verify-log.sh`：记录 + 从板载 Flash 导出日志并校验（需要板子）
 
 ## 当前限制

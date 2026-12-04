@@ -65,7 +65,8 @@
 
 **验证方式。** 构建期能证明的（ABI 标注、PendSV 里确有 `vstmdb/vldmia s16-s31`、
 `OSTaskStkInit` 预留 16 字）由 `tools/check-static.sh` 检查；
-切换正确性由 `tests/fpu_context/` 固件 + `tools/verify-fpu.sh` 在真板上证明：
+切换正确性当时用一个专门的浮点自检固件在真板上证明（该固件已随项目收尾删除，
+下面是被记录下来的实测结果）：
 两个任务各维护 8 个 float 状态，跨 `OSTimeDly` 往返后校验和必须回到初值。
 
 **退出条件。** 若将来内核版本或移植层换成不保存 FPU 的版本，或在 `double` 上遇到对齐问题，
@@ -76,6 +77,6 @@
 - 编译选项：`cmake/arm-none-eabi.cmake`（`SPARK1_HARD_FLOAT`）
 - 移植层：`uCOS-II/Ports/os_cpu_a.S`（PendSV）、`uCOS-II/Ports/os_cpu_c.c`（`OSTaskStkInit`）
 - FPU 使能：`board/board.c` 的 `board_fpu_init()`（`EARLY` 级）
-- 验证：`tools/check-static.sh`（构建期）、`tests/fpu_context/` + `tools/verify-fpu.sh`（真板）
+- 验证：`tools/check-static.sh`（构建期）；真板结果见上文记录
 - 需求：[UOS-10 硬浮点上下文](../requirements/uos-led-demo.md)
 - 被替代的记录：[不使用硬件浮点](soft-float-abi.md)

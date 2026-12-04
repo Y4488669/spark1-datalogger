@@ -38,7 +38,7 @@
 | 固件 | 入口 | 用途 |
 |---|---|---|
 | `spark1_datalogger`（**主固件**） | `app/main.c` + `app/sampler.c` + `app/ui.c` | 三传感器采样 + 四页界面 + 日志 |
-| `led_demo` | `tests/led_demo/main.c` + `tests/led_demo/app.c` | LED/按键演示，UOS-01~04 的验收入口 |
+| `led_demo` | `（已删除）main.c` + `（已删除）app.c` | LED/按键演示，UOS-01~04 的验收入口 |
 
 `app/` 目前的模块：
 

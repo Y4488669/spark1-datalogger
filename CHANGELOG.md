@@ -80,11 +80,22 @@ CCM 只能由 CPU 访问，不要往里放需要 DMA 的缓冲。
   只在用户改设置后保存，不要周期保存。
 - `cfg_test` 会清掉最后 128 KB（含已保存的配置）。
 
+### 仓库收敛成一个固件
+
+- **8 个自检/演示固件全部删除**：bus_scan、sensor_read、lcd_test、cfg_test、
+  flash_test、fpu_context、bringup_led、led_demo。项目已完成并在真板验证过，
+  这些固件只服务于当时的调试，留着是噪音。需要回看时用 git 历史。
+- 只服务于它们的 6 个脚本一并删除（verify-bus / -sensor / -lcd / -cfg / -flash / -fpu）。
+- 保留的验证脚本全部只读主固件：`verify.sh`、`verify-sampler.sh`、`verify-ui.sh`、
+  `verify-fft.sh`、`verify-acquire.py`、`verify-log.sh`、`check-static.sh`。
+- 当初用那些固件量到的真板数据仍写在需求与 ADR 里；相关验收条目改成
+  "（人工验证）+ 验收核对记录"，注明自检固件已随项目收尾删除。
+
 ### 主固件换成 datalogger，LED 演示移到 tests/
 
 - **主固件现在是 `spark1_datalogger`**（`app/main.c` 就是它的入口）。
   之前主固件还是 LED 演示，datalogger 只是另一个目标，容易让人以为"主文件没更新"。
-- LED/按键演示改名为 `led_demo` 目标，源码移到 `tests/led_demo/`
+- LED/按键演示改名为 `led_demo` 目标，源码移到 `（已删除）`
   （它是 UOS-01~04 的验收入口，不是示例）。
 - `samples/` 目录改名为 `tests/`：里面全是自检固件，不是给用户抄的示例。
 - `tools/verify.sh` 现在两个固件都能用：按 ELF 里的符号自动切换
