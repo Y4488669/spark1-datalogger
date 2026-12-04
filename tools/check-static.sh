@@ -456,6 +456,8 @@ chk "DL-09.5 界面状态只有一个 32 位字" \
     "$(code_lines $UI | grep -c 'static volatile uint32_t s_ui_state' || true)" "1"
 chk "DL-09.6 背光只由长按触发" \
     "$(ge "$(code_lines app/ui.c | grep -c 'UI_BACKLIGHT_HOLD_MS')" 2)" "yes"
+chk "DL-09.7 三档刷新率是 15/10/2 Hz" \
+    "$(code_lines app/ui.c | grep -c 's_rate_hz\[\] = { 15u, 10u, 2u }' || true)" "1"
 chk "DL-09.6 有操作提示行" \
     "$(code_lines app/ui.c | grep -cE 'U:hold BL|UP hold:BL' || true)" "1"
 chk "DL-09.5 界面里没有互斥量" \
