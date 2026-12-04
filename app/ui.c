@@ -53,6 +53,7 @@ static volatile uint32_t s_ui_state;
  * 这样切到频谱页立刻有内容，不用等 5 秒攒样本。 */
 static float s_fft_mag[FFT_BINS];
 
+volatile uint32_t g_ui_full_redraws;
 volatile uint32_t g_ui_loops;
 volatile uint32_t g_ui_pages;
 volatile uint32_t g_ui_page;
@@ -554,6 +555,7 @@ static void Task_Ui(void *pdata)
     (void)pdata;
 
     uint32_t last_page = 0xFFFFFFFFu;
+    uint32_t last_rate = 0xFFFFFFFFu;
     int force_full = 1;
 
     for (;;) {
@@ -578,17 +580,24 @@ static void Task_Ui(void *pdata)
             }
         }
 
+        /* 刷新率先更新再画：标题栏显示的是 g_ui_refresh_hz，
+         * 顺序反了会一直显示上一档的值。 */
+        g_ui_refresh_hz = hz;
+
         /* 页面显示的是实时数据，所以每轮都重画动态区间；
-         * 换页或刚启动时整屏重画一次，把标题栏与页脚也铺好。 */
-        if ((page != last_page) || (force_full != 0)) {
+         * 换页、换档或刚启动时整屏重画一次，把标题栏与页脚也铺好。
+         * 档位必须触发整屏重画——25Hz 那几个字在标题栏里，不在动态区间中，
+         * 否则按 UP/DOWN 改了档位，屏幕上的数字却一直是旧的（实测踩过）。 */
+        if ((page != last_page) || (rate != last_rate) || (force_full != 0)) {
             (void)ui_draw_full_page(page);
+            g_ui_full_redraws++;
             last_page = page;
+            last_rate = rate;
             force_full = 0;
         } else {
             (void)ui_draw_page(page);
         }
         g_ui_page = page;
-        g_ui_refresh_hz = hz;
         g_ui_pages++;
         s_ui_state = s_ui_state & ~UI_DIRTY_BIT;
 

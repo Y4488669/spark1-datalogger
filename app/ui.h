@@ -31,6 +31,7 @@ extern "C" {
 int Ui_Init(void);
 
 /* ---------------------------------------------- 供 tools/verify-ui.sh 读 */
+extern volatile uint32_t g_ui_full_redraws;  /* 整屏重画次数（换页/换档都算） */
 extern volatile uint32_t g_ui_loops;        /* 界面任务循环次数（排障用：卡在绘制还是延时） */
 extern volatile uint32_t g_ui_pages;        /* 已绘制页数 */
 extern volatile uint32_t g_ui_page;         /* 当前页号 0..2 */
