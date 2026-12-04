@@ -181,6 +181,26 @@ I2C2 = `0x10`(ES8388) `0x1e`(AP3216C) `0x68`(ICM-20608)，I2C3 = `0x38`(AHT21)�
    降到 6 秒内。
 3. 自检里用 8 字节缓冲去读 200 字节记录会返回 `CFG_ERR_PARAM`，被误判成"擦除后读不回"。
 
+### 步骤 8：加速度频谱（DL-11）
+
+- `app/fft.{h,c}`：1024 点 radix-2 FFT + Hann 窗，缓冲放 CCM（22 KB）
+- `app/fastmath.{h,c}`：自带 `Fm_Sinf`/`Fm_Cosf`（7 阶泰勒 + 象限归约，误差 6e-6）
+  与 `Fm_Sqrtf`（`vsqrt.f32`）——`nano.specs` 下没有 `sinf`/`cosf`
+- 采样任务每个样本把合加速度的模推进 FFT 环形缓冲（200 Hz）
+- 界面新增第 4 页频谱：每 1 秒算一次，232 根竖线（sqrt 压缩），峰值读数
+- 启动时跑一次合成正弦自检（5 Hz、幅度 1000）验证 bin 与幅度
+- 新增 `tools/verify-fft.sh`；页数从 3 改成 4（状态机自检同步）
+
+满足 DL-11.1~11.6。真板实测：自检 bin 26（5.078 Hz）、幅度 900.3、单次 5461 µs。
+
+踩坑：
+1. `--specs=nano.specs` 里没有 `sinf`/`cosf`（链接直接 undefined reference）；
+   `__builtin_sqrtf` 在默认 `-fmath-errno` 下也仍会调 libm。要么链完整 libm，
+   要么自带实现——本项目选自带（固件小、行为确定）。
+2. `vsqrt.f32` 的内联汇编输出约束要写 `=&t`，否则 GCC 报 "impossible constraints"。
+3. 频谱一开始只在第 4 页计算，导致"切到该页要等 5 秒"，且没按键时永远是 0。
+   改成界面任务每 1 秒算一次、与页无关。
+
 ## 后续阶段（未开始）
 
 | 阶段 | 内容 | 验收基准（Zephyr 侧实测） |

@@ -42,6 +42,7 @@
 #   DL-08.4~06    显示屏：条带画布不申请整屏缓冲、FSMC 8 位/两套时序/RS 偏移
 #   DL-09.1~05    datalogger 界面：三页、状态字通信（不新增互斥量）、无 printf
 #   DL-10.1~05    配置存储：追加日志 + CRC32、坏记录推进写入位置、保存游标缓存
+#   DL-11.1~06    频谱：FFT 在 CCM、不依赖 libm、Hann 窗与 4/N 归一化
 #   UOS-10.4      硬浮点构建：ABI 标注 VFP、PendSV 里有 S16-S31 存取、
 #                 OSTaskStkInit 预留 16 字、EARLY 级使能 FPU
 
@@ -464,6 +465,25 @@ chk "DL-10.5 保存用游标缓存（不每次扫全扇区）" \
     "$(for f in s_cursor_addr s_cursor_seq s_cursor_valid; do code_lines $CFG | grep -q "$f" && echo -n y; done)" "yyy"
 chk "DL-10.4 界面设置走 Cfg_Save/Cfg_Load" \
     "$(for f in Cfg_Save Cfg_Load; do code_lines app/ui.c | grep -q "$f" && echo -n y; done)" "yy"
+
+echo
+echo "--- DL-11 频谱 ---"
+FFTC=app/fft.c
+FM=app/fastmath.c
+chk "DL-11.5 FFT 缓冲放在 CCM 段" \
+    "$(for f in s_re s_im s_window s_ring; do code_lines $FFTC | grep -q "FFT_CCM float $f" && echo -n y; done)" "yyyy"
+chk "DL-11.5 链接脚本有 .ccmram 段" \
+    "$(ge "$(grep -c 'ccmram' STM32F407ZGTx_FLASH.ld)" 3)" "yes"
+chk "DL-11.6 不依赖 libm（没有 math.h）" \
+    "$( { code_lines $FFTC; code_lines app/ui.c; code_lines app/sampler.c; } | grep -c '#include <math.h>' || true)" "0"
+chk "DL-11.6 自带 sin/cos/sqrt" \
+    "$(for f in Fm_Sinf Fm_Cosf Fm_Sqrtf; do code_lines $FM | grep -q "^float $f" && echo -n y; done)" "yyy"
+chk "DL-11.6 开方用 vsqrt.f32 指令" \
+    "$(ge "$(code_lines $FM | grep -c 'vsqrt.f32')" 1)" "yes"
+chk "DL-11.2 Hann 窗与 4/N 归一化" \
+    "$(for f in '0.5f - 0.5f' '4.0f / (float)FFT_SIZE'; do code_lines $FFTC | grep -q "$f" && echo -n y; done)" "yy"
+chk "DL-11.1 1024 点 radix-2" \
+    "$(for f in 'FFT_SIZE        1024u' 'size <<= 1'; do grep -q "$f" app/fft.h app/fft.c && echo -n y; done)" "yy"
 
 echo
 echo "--- UOS-10 硬浮点移植层（读源码与构建产物）---"

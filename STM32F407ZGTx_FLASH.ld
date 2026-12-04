@@ -169,9 +169,18 @@ SECTIONS
 
     .ARM.attributes 0 : { *(.ARM.attributes) }
 
-    /* 注意：CCMRAM(0x10000000) 没有在这里分配。如果需要把某些不初始化的
-       大数组放进 CCM，可自行加段并用 __attribute__((section(".ccmram"))) 指定。
-       CCM 只能由内核访问（DMA 不能访问），且不能用来放代码或主栈。 */
+    /* CCM RAM（0x10000000，64 KB）：内核紧耦合 RAM，取指与数据不再抢同一块总线。
+       只能由 CPU 访问（DMA 不能访问），不能放代码与主栈。
+       目前只放 FFT 的缓冲（约 23 KB），用 __attribute__((section(".ccmram"))) 指定。
+       NOLOAD：这些缓冲每次启动都会重新初始化，不需要进 Flash 镜像。 */
+    .ccmram (NOLOAD) : ALIGN(8)
+    {
+        _sccmram = .;
+        *(.ccmram)
+        *(.ccmram*)
+        . = ALIGN(8);
+        _eccmram = .;
+    } >CCMRAM
 }
 
 /* 编译期内存溢出检查 */

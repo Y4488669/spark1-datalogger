@@ -22,6 +22,8 @@
 #include "core/init.h"
 
 #include "app/app_cfg.h"
+#include "app/fastmath.h"
+#include "app/fft.h"
 #include "app/sampler.h"
 #include "app/ui.h"
 
@@ -39,12 +41,17 @@
 
 /* 位布局：页号 [1:0]、刷新率档 [3:2]、背光 [4]、脏位 [5] */
 #define UI_PAGE_MASK      0x3u
+#define UI_PAGE_COUNT     4u
 #define UI_RATE_SHIFT     2
 #define UI_RATE_MASK      0x3u
 #define UI_BACKLIGHT_BIT  (1u << 4)
 #define UI_DIRTY_BIT      (1u << 5)
 
 static volatile uint32_t s_ui_state;
+
+/* 最新的幅度谱：由界面任务按 1 Hz 更新，频谱页只管画。
+ * 这样切到频谱页立刻有内容，不用等 5 秒攒样本。 */
+static float s_fft_mag[FFT_BINS];
 
 volatile uint32_t g_ui_loops;
 volatile uint32_t g_ui_pages;
@@ -267,6 +274,74 @@ static void page_stat(int y, int row0)
     (void)y;
 }
 
+/**
+  * @brief 第 3 页：加速度频谱（0..100 Hz）
+  * @note  FFT 每画一页算一次（约 2 ms）。样本由采样任务以 200 Hz 推进环形缓冲，
+  *        攒满 1024 个（5.12 秒）才有谱。生产者在写、这里在读，最坏取到半新
+  *        半旧的窗——对频谱展示无影响，不做加锁。
+  */
+static void page_spectrum(int y, int row0)
+{
+    const float *mag = s_fft_mag;
+    char buf[16];
+
+    if (Fft_Ready() == 0) {
+        text_if_visible(4, row0, "SPECTRUM", GFX_TEXT_SCALE_SMALL, GFX_COLOR_ACCENT);
+        text_if_visible(4, row0 + 40, "collecting..", GFX_TEXT_SCALE_LARGE, GFX_COLOR_DIM);
+        (void)y;
+        return;
+    }
+
+    text_if_visible(4, row0, "SPECTRUM 0-100Hz", GFX_TEXT_SCALE_SMALL, GFX_COLOR_ACCENT);
+
+    /* 坐标轴与刻度 */
+    if (Gfx_Visible(row0 + 14, 150) != 0) {
+        Gfx_HLine(4, row0 + 14 + 148, 232, GFX_COLOR_DIM);
+        for (int f = 0; f <= 100; f += 25) {
+            const int x = 4 + (f * 232 / 100);
+
+            Gfx_Rect(x, row0 + 14 + 148, 1, 4, GFX_COLOR_DIM);
+        }
+    }
+
+    /* 谱线：每个 bin 画成一条竖线，幅度用 sqrt 压缩（人眼看振动都这么看） */
+    if (Gfx_Visible(row0 + 14, 148) != 0) {
+        const int base_y = row0 + 14 + 147;
+        const uint32_t bin_per_px = FFT_BINS / 232u;   /* 512 bin / 232 px */
+
+        for (int x = 0; x < 232; x++) {
+            uint32_t b0 = (uint32_t)x * bin_per_px;
+            uint32_t b1 = b0 + (bin_per_px ? bin_per_px : 1u);
+            float v = 0.0f;
+
+            for (uint32_t b = b0; (b < b1) && (b < FFT_BINS); b++) {
+                if (mag[b] > v) {
+                    v = mag[b];
+                }
+            }
+            /* 0..1000 mg → 0..146 px（sqrt 压缩） */
+            {
+                int h = (int)(15.0f * Fm_Sqrtf(v));
+
+                if (h > 146) {
+                    h = 146;
+                }
+                if (h > 0) {
+                    Gfx_Rect(4 + x, base_y - h, 1, h, GFX_COLOR_ACCENT);
+                }
+            }
+        }
+    }
+
+    fmt_fixed(buf, (int32_t)g_fft_live_peak_mg, 0, 5);
+    text_if_visible(4, row0 + 166, "peak", GFX_TEXT_SCALE_SMALL, GFX_COLOR_FG);
+    text_if_visible(40, row0 + 166, buf, GFX_TEXT_SCALE_SMALL, GFX_COLOR_WARN);
+    fmt_fixed(buf, (int32_t)(g_fft_live_peak_hz * 10.0f), 1, 6);
+    text_if_visible(96, row0 + 166, buf, GFX_TEXT_SCALE_SMALL, GFX_COLOR_WARN);
+    text_if_visible(150, row0 + 166, "Hz  mg", GFX_TEXT_SCALE_SMALL, GFX_COLOR_DIM);
+    (void)y;
+}
+
 /* ------------------------------------------------------------------ 绘制一页 */
 
 static int ui_draw_page(uint32_t page)
@@ -307,7 +382,8 @@ static int ui_draw_page(uint32_t page)
         switch (page) {
         case 0: page_env(y, 18); break;
         case 1: page_vib(y, 18); break;
-        default: page_stat(y, 18); break;
+        case 2: page_stat(y, 18); break;
+        default: page_spectrum(y, 18); break;
         }
 
         draw_cyc += DWT_NowCycles() - mark;
@@ -376,7 +452,7 @@ static int ui_settings_load(void)
         (cfg.version != UI_CFG_VERSION)) {
         return 0;
     }
-    if ((cfg.page > 2u) || (cfg.rate > 2u)) {
+    if ((cfg.page >= UI_PAGE_COUNT) || (cfg.rate > 2u)) {
         return 0;
     }
 
@@ -404,6 +480,19 @@ static void Task_Ui(void *pdata)
 
         g_ui_loops++;
 
+        /* 频谱：每 1 秒算一次（约 2.7 ms），与当前显示哪一页无关——
+         * 这样切到频谱页时画面立刻是满的 */
+        if ((Fft_Ready() != 0) && (hz != 0u) && ((g_ui_loops % hz) == 0u)) {
+            float peak = 0.0f;
+            uint32_t bin;
+
+            if (Fft_Compute(s_fft_mag) == 0) {
+                bin = Fft_PeakBin(s_fft_mag, &peak);
+                g_fft_live_peak_hz = (float)bin * FFT_BIN_HZ;
+                g_fft_live_peak_mg = peak;
+            }
+        }
+
         /* 页面显示的是实时数据，所以每轮都重画。脏位只用来标记"状态变了"，
          * 不再用它决定要不要画——第一版用脏位决定重绘，结果页面画一次就不动了。 */
         (void)ui_draw_page(page);
@@ -429,10 +518,10 @@ static void ui_apply_event(key_event_t ev)
 
     switch (ev) {
     case KEY_EVENT_KEY0:                                /* LEFT：上一页 */
-        page = (page == 0u) ? 2u : (page - 1u);
+        page = (page == 0u) ? (UI_PAGE_COUNT - 1u) : (page - 1u);
         break;
     case KEY_EVENT_KEY2:                                /* RIGHT：下一页 */
-        page = (page + 1u) % 3u;
+        page = (page + 1u) % UI_PAGE_COUNT;
         break;
     case KEY_EVENT_KEY1:                                /* DOWN：换刷新率 */
         rate = (rate + 1u) % 3u;
@@ -489,19 +578,23 @@ static int ui_state_selftest(void)
     page = s_ui_state & UI_PAGE_MASK;
     ok &= (page == 2u) ? 1u : 0u;
 
+    ui_apply_event(KEY_EVENT_KEY2);                 /* 下一页 → 3（频谱） */
+    page = s_ui_state & UI_PAGE_MASK;
+    ok &= (page == 3u) ? 1u : 0u;
+
     ui_apply_event(KEY_EVENT_KEY2);                 /* 下一页 → 回 0 */
     page = s_ui_state & UI_PAGE_MASK;
     ok &= (page == 0u) ? 1u : 0u;
 
-    ui_apply_event(KEY_EVENT_KEY0);                 /* 上一页 → 2 */
+    ui_apply_event(KEY_EVENT_KEY0);                 /* 上一页 → 3 */
     page = s_ui_state & UI_PAGE_MASK;
-    ok &= (page == 2u) ? 1u : 0u;
+    ok &= (page == 3u) ? 1u : 0u;
 
     ui_apply_event(KEY_EVENT_KEY1);                 /* 换刷新率 → 档位 2 */
     rate = (s_ui_state >> UI_RATE_SHIFT) & UI_RATE_MASK;
     ok &= (rate == 2u) ? 1u : 0u;
 
-    g_ui_selftest_steps = 5u;
+    g_ui_selftest_steps = 6u;
     g_ui_selftest_ok = (int32_t)ok;
 
     /* 复位到默认状态：第 0 页、10 Hz、背光开 */
@@ -518,6 +611,7 @@ int Ui_Init(void)
     Lcd_Backlight(1);
     (void)ui_state_selftest();
 
+    Fft_Init();
     (void)Cfg_Init();
     g_ui_cfg_loaded = ui_settings_load();
     if (g_ui_cfg_loaded == 0) {

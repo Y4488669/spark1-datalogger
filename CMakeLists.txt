@@ -63,6 +63,8 @@ set(APP_SOURCES
     app/app.c
     app/os_glue.c                       # Delay_Ms 的内核后端（强符号）
     app/sampler.c                       # 三个采样任务 + 样本输出任务
+    app/fft.c                           # 1024 点 FFT（采样任务往里喂样本）
+    app/fastmath.c                      # 自带 sinf/cosf/sqrtf，不依赖 libm
 )
 
 # 所有固件共用：中断向量处理、板级启动（Board_Init + SYS_INIT 注册）、时钟、按键
@@ -195,6 +197,8 @@ add_executable(spark1_datalogger
     app/os_glue.c
     app/sampler.c
     app/ui.c
+    app/fft.c                           # 频谱页与采样任务都要用
+    app/fastmath.c
     ${COMMON_SOURCES}
     ${IT_SOURCES}
     ${CORE_SOURCES}

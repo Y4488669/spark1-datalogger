@@ -4,6 +4,23 @@
 
 ## 未发布
 
+### 加速度频谱页
+
+- 新增 `app/fft.{h,c}`：1024 点 radix-2 FFT + Hann 窗，缓冲放 CCM（22 KB），
+  移植自 Zephyr 侧 `dl_fft.c`。0..100 Hz、分辨率 0.195 Hz。
+- 新增 `app/fastmath.{h,c}`：自带 `sinf`/`cosf`（误差 6e-6）与 `sqrtf`（`vsqrt.f32`）。
+  `--specs=nano.specs` 下没有 `sinf`/`cosf`，链完整 libm 又要多带几十 KB。
+- 采样任务把合加速度的模推进 FFT 环形缓冲；界面新增第 4 页频谱（每 1 秒算一次，
+  与当前页无关），232 根竖线 + 峰值读数。
+- 启动时跑一次合成正弦自检（5 Hz、幅度 1000）验证 bin 与幅度归一化。
+- 新增 `tools/verify-fft.sh`；页数 3 → 4，状态机自检同步。
+
+真板实测（2026-11-30）：自检峰值 bin 26（5.078 Hz）、幅度 900.3；
+单次 FFT 2728 µs（无干扰）/ 5461 µs（与采样并发）；静态时实时峰值约 0.85 mg。
+
+升级注意：`STM32F407ZGTx_FLASH.ld` 新增 `.ccmram` 段（NOLOAD），
+CCM 只能由 CPU 访问，不要往里放需要 DMA 的缓冲。
+
 ### 配置持久化
 
 - 新增 `board/cfg_store.{h,c}`：内部 Flash 最后一个扇区（0x080E0000，128 KB）的

@@ -25,6 +25,10 @@
 #include "core/init.h"                  /* SYS_INIT */
 
 #include "app/app_cfg.h"
+#include "app/fft.h"
+#include "app/fastmath.h"
+
+          /* sinf，仅自检用 */
 #include "app/sampler.h"
 
 #include "board/devices.h"              /* dev_icm20608 / dev_ap3216c / dev_aht21 */
@@ -284,6 +288,25 @@ static void Task_SampleFast(void *pdata)
                 g_samp_icm_ddps[0] = sensor_rads_to_ddps(w[0].val1, w[0].val2);
                 g_samp_icm_ddps[1] = sensor_rads_to_ddps(w[1].val1, w[1].val2);
                 g_samp_icm_ddps[2] = sensor_rads_to_ddps(w[2].val1, w[2].val2);
+                /* 给频谱页喂样本：用合加速度的模（单位毫重力），
+                 * 振动分析看的是"加速度有多大"，不是某一轴带符号的值 */
+                {
+                    uint32_t sq = (uint32_t)(v[0] * v[0]) + (uint32_t)(v[1] * v[1]) +
+                                  (uint32_t)(v[2] * v[2]);
+                    uint32_t root = 0u;
+                    uint32_t rem = 0u;
+
+                    for (int b = 0; b < 16; b++) {
+                        root <<= 1;
+                        rem = (rem << 2) | (sq >> 30);
+                        sq <<= 2;
+                        if (root < rem) {
+                            rem -= root + 1u;
+                            root += 2u;
+                        }
+                    }
+                    Fft_Push((float)(root >> 1));
+                }
                 sampler_publish(SAMP_SRC_ICM, seq++, now_us, v);
             }
         }
@@ -443,11 +466,54 @@ static void Task_SampleOut(void *pdata)
 
 /* ------------------------------------------------------------------ 初始化 */
 
+/**
+  * @brief FFT 自检：喂一段已知正弦，检查峰值 bin 与幅度
+  * @note  合成信号 fs = 200 Hz、f = 5 Hz、幅度 1000（与"1 g"同量级），
+  *        理论峰值 bin = 5 / 0.1953125 = 25.6 → 应在 25 或 26，
+  *        幅度经窗补偿后应接近 1000。
+  */
+static void fft_selftest(void)
+{
+    static float mag[FFT_BINS];
+    float peak = 0.0f;
+    uint32_t bin;
+
+    Fft_Init();
+    /* 先灌满一个整窗（覆盖初始化前攒的样本） */
+    for (uint32_t i = 0; i < FFT_SIZE; i++) {
+        const float ang = 2.0f * 3.14159265f * 5.0f * (float)i / 200.0f;
+
+        Fft_Push(1000.0f * Fm_Sinf(ang));
+    }
+
+    if (Fft_Compute(mag) != 0) {
+        g_fft_selftest_ok = 0;
+        return;
+    }
+    bin = Fft_PeakBin(mag, &peak);
+    g_fft_selftest_peak_bin = bin;
+    g_fft_selftest_peak = peak;
+
+    {
+        const float peak_hz = (float)bin * FFT_BIN_HZ;
+        const int freq_ok = (peak_hz > 4.5f) && (peak_hz < 5.5f);
+        const int amp_ok = (peak > 850.0f) && (peak < 1150.0f);
+
+        g_fft_selftest_ok = (freq_ok && amp_ok) ? 1 : 0;
+    }
+
+    /* 清空环形缓冲，别把合成信号留给实时频谱 */
+    for (uint32_t i = 0; i < FFT_SIZE; i++) {
+        Fft_Push(0.0f);
+    }
+}
+
 int Sampler_Init(void)
 {
     INT8U err;
 
     DWT_Init();                 /* 采样任务的截止时间依赖它；软 I²C 也调同一个 */
+    fft_selftest();             /* 自检在任务启动之前跑，不受采样干扰 */
 
     s_i2c_mutex = OSMutexCreate(I2C_MUTEX_PRIO, &err);
     if (err != OS_ERR_NONE) {

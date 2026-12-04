@@ -93,6 +93,7 @@ STM32_Programmer_CLI -c port=SWD -w build/Debug/spark1_ucos_ii_led.hex -v -rst
 | `sensor_read.elf` | `./tools/verify-sensor.sh` | 三颗传感器读数（需板子静止） |
 | `lcd_test.elf` | `./tools/verify-lcd.sh` | TE 脉冲数、填色/画布耗时 |
 | `spark1_datalogger.elf` | `./tools/verify-ui.sh` | 页面刷新、单页耗时、按键状态机、采样零丢样、配置恢复 |
+| `spark1_datalogger.elf` | `./tools/verify-fft.sh` | FFT 峰值 bin/幅度、计算耗时、实时频谱 |
 | `cfg_test.elf` | `./tools/verify-cfg.sh` | 配置存储四项（含坏记录回退与写满擦除） |
 
 ⚠️ 脚本用 ELF 里的符号地址去读 RAM，**必须和板上实际烧的固件一致**。用主固件的符号去读
