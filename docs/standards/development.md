@@ -40,8 +40,26 @@
 | `spark1_ucos_ii_led` | `app/main.c` + `app/app.c` | LED/按键演示，UOS-01..04 的验收入口 |
 | `spark1_datalogger` | `app/datalogger_main.c` + `app/sampler.c` + `app/ui.c` | 三传感器采样 + 三页界面 |
 
-`app/os_glue.c`（`Delay_Ms` 的内核后端）两边共用。新增应用时复制入口文件、
-在 `CMakeLists.txt` 里加目标，不要在已有入口里用宏切分支。
+`app/` 目前的模块：
+
+| 文件 | 作用 | 用在哪个固件 |
+|---|---|---|
+| `main.c` / `app.c` | LED 效果 + 按键演示 | 主固件 |
+| `datalogger_main.c` | datalogger 入口 | datalogger |
+| `sampler.c` | 三个采样任务 + 样本输出任务（`OSQ`） | 两个都链接 |
+| `ui.c` | 三页/四页界面与按键状态机 | datalogger |
+| `fft.c` / `fastmath.c` | 1024 点 FFT、自带的 sin/cos/sqrt | 两个都链接 |
+| `proto.c` | 采集卡帧协议 | 两个都链接（只有 datalogger 打开） |
+| `os_glue.c` | `Delay_Ms` 的内核后端 | 两个都链接 |
+
+新增应用时复制入口文件、在 `CMakeLists.txt` 里加目标，不要在已有入口里用宏切分支。
+两个固件共用的模块（例如 `sampler.c`）连依赖也要共用：它的源文件放在
+`APP_SOURCES`，被 datalogger 目标引用同一批文件，不要复制一份。
+
+**不要在 `app/` 里引入 newlib 的重型实现。** 本工程链接用 `--specs=nano.specs`：
+`printf`/`snprintf` 会拉进整套格式化（链接报 dangerous relocation），
+`sinf`/`cosf` 根本不存在。需要格式化就手写（`Log_Printf` 已有子集），
+需要三角函数就用 `app/fastmath.h`。
 
 **默认配置集中在配置头。** 任务优先级与栈大小只写在 `app/app_cfg.h`，
 内核开关只写在 `app/os_cfg.h`，不要在调用处写死数值。
