@@ -50,11 +50,17 @@
 | `ui.c` | 三页/四页界面与按键状态机 | datalogger |
 | `fft.c` / `fastmath.c` | 1024 点 FFT、自带的 sin/cos/sqrt | 两个都链接 |
 | `proto.c` | 采集卡帧协议 | 两个都链接（只有 datalogger 打开） |
+| `log_store.c` | 板载 W25Q64 上的掉电安全追加日志 | 两个都链接（只有 datalogger 启用） |
 | `os_glue.c` | `Delay_Ms` 的内核后端 | 两个都链接 |
 
 新增应用时复制入口文件、在 `CMakeLists.txt` 里加目标，不要在已有入口里用宏切分支。
 两个固件共用的模块（例如 `sampler.c`）连依赖也要共用：它的源文件放在
 `APP_SOURCES`，被 datalogger 目标引用同一批文件，不要复制一份。
+
+**慢操作要放在最低优先级的任务里。** 写 Flash（4 KB 块：擦除 54 ms + 页写约 32 ms）
+与串口导出都会长时间占用调用者。现在 app 里任务优先级从高到低是
+采样 2/3/4、界面 5、按键 7、输出 8、日志落盘 9。把 86 ms 的块擦写直接放在输出任务里
+试过一次：队列溢出 4 帧、序号断号 14 次。做法是"环缓冲 + 最低优先级任务消费"。
 
 **不要在 `app/` 里引入 newlib 的重型实现。** 本工程链接用 `--specs=nano.specs`：
 `printf`/`snprintf` 会拉进整套格式化（链接报 dangerous relocation），
