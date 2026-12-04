@@ -27,6 +27,9 @@
 #define KEY_TASK_PRIO           7
 
 /* 样本输出任务最低：它会被串口发送阻塞，绝不能挡住采样 */
+/* datalogger 应用的界面任务：比采样低、比按键高 */
+#define UI_TASK_PRIO            5
+
 #define SAMPLE_OUT_TASK_PRIO    8
 
 /* 互斥量的 PIP（Priority Inheritance Priority）。

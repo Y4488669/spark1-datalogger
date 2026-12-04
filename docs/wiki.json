@@ -74,7 +74,8 @@
       "tools/verify-bus.sh",
       "tools/verify-sensor.sh",
       "tools/verify-sampler.sh",
-      "tools/verify-lcd.sh"
+      "tools/verify-lcd.sh",
+      "tools/verify-ui.sh"
     ]
   },
   "verification": {

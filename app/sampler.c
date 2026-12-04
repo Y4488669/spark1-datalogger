@@ -77,6 +77,7 @@ volatile uint32_t g_samp_late_min_ns;
 volatile uint32_t g_samp_late_max_ns;
 
 volatile int32_t  g_samp_icm_mg[3];
+volatile int32_t  g_samp_icm_ddps[3];
 volatile int32_t  g_samp_ap_als;
 volatile int32_t  g_samp_ap_prox;
 volatile int32_t  g_samp_aht_temp_mc;
@@ -253,6 +254,7 @@ static void Task_SampleFast(void *pdata)
         uint32_t now_us;
         int32_t v[4];
         struct sensor_value a[3];
+        struct sensor_value w[3];
         struct sensor_value t;
 
         sampler_wait_until(next);
@@ -270,6 +272,7 @@ static void Task_SampleFast(void *pdata)
 
         if (sampler_fetch(DEVICE_GET(dev_icm20608), SENSOR_CHAN_ACCEL_XYZ) == 0) {
             if ((sensor_channel_get(DEVICE_GET(dev_icm20608), SENSOR_CHAN_ACCEL_XYZ, a) == 0) &&
+                (sensor_channel_get(DEVICE_GET(dev_icm20608), SENSOR_CHAN_GYRO_XYZ, w) == 0) &&
                 (sensor_channel_get(DEVICE_GET(dev_icm20608), SENSOR_CHAN_DIE_TEMP, &t) == 0)) {
                 v[0] = sensor_ms2_to_mg(a[0].val1, a[0].val2);
                 v[1] = sensor_ms2_to_mg(a[1].val1, a[1].val2);
@@ -278,6 +281,9 @@ static void Task_SampleFast(void *pdata)
                 g_samp_icm_mg[0] = v[0];
                 g_samp_icm_mg[1] = v[1];
                 g_samp_icm_mg[2] = v[2];
+                g_samp_icm_ddps[0] = sensor_rads_to_ddps(w[0].val1, w[0].val2);
+                g_samp_icm_ddps[1] = sensor_rads_to_ddps(w[1].val1, w[1].val2);
+                g_samp_icm_ddps[2] = sensor_rads_to_ddps(w[2].val1, w[2].val2);
                 sampler_publish(SAMP_SRC_ICM, seq++, now_us, v);
             }
         }

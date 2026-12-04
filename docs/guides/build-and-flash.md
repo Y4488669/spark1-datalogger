@@ -27,6 +27,7 @@ cmake --build --preset Debug
 | `fpu_context` | 浮点上下文自检（两个任务跨 `OSTimeDly` 校验 float 状态） | 是 |
 | `sensor_read` | 经 sensor v1 接口读三颗传感器（ICM-20608、AP3216C、AHT21），串口打印并把读数留在 RAM | 是 |
 | `lcd_test` | 显示屏自检：填色、条带画布、TE 计数、帧时间 | 是（能看见屏更好） |
+| `spark1_datalogger` | datalogger 应用：三传感器采样 + 三页界面 + 四键 | 是 |
 | `bringup_led` | 纯 HAL 点灯的对照固件，不含 uC/OS-II | 是 |
 
 构建单个目标：`cmake --build build/Debug --target <目标名>`。
@@ -89,6 +90,7 @@ STM32_Programmer_CLI -c port=SWD -w build/Debug/spark1_ucos_ii_led.hex -v -rst
 | `fpu_context.elf` | `./tools/verify-fpu.sh` | 浮点上下文保存是否正确 |
 | `sensor_read.elf` | `./tools/verify-sensor.sh` | 三颗传感器读数（需板子静止） |
 | `lcd_test.elf` | `./tools/verify-lcd.sh` | TE 脉冲数、填色/画布耗时 |
+| `spark1_datalogger.elf` | `./tools/verify-ui.sh` | 页面刷新、单页耗时、按键状态机、采样零丢样 |
 
 ⚠️ 脚本用 ELF 里的符号地址去读 RAM，**必须和板上实际烧的固件一致**。用主固件的符号去读
 自检固件的内存会得到一堆看似失败的读数（`OSRunning=0`、设备未初始化等），这是读错位、

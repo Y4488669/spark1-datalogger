@@ -186,6 +186,40 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
     LINK_DEPENDS ${LINKER_SCRIPT}
 )
 
+# ------------------------------------------------------------------ datalogger 应用
+# 与主固件共用板级/设备/内核，应用层换成采样任务 + 三页界面。
+#   cmake --build build/Debug --target spark1_datalogger
+add_executable(spark1_datalogger
+    app/datalogger_main.c
+    app/os_glue.c
+    app/sampler.c
+    app/ui.c
+    ${COMMON_SOURCES}
+    ${IT_SOURCES}
+    ${CORE_SOURCES}
+    ${DEVICE_SOURCES}
+    ${BOARD_SOURCES}
+    ${UCOS_SOURCES}
+    ${DRIVER_SOURCES}
+)
+target_include_directories(spark1_datalogger PRIVATE ${INCLUDE_DIRS})
+target_compile_definitions(spark1_datalogger PRIVATE ${MCU_DEFINES})
+target_compile_options(spark1_datalogger PRIVATE
+    -Wall -Wextra -Wno-unused-parameter -ffunction-sections -fdata-sections -fno-common)
+target_link_options(spark1_datalogger PRIVATE
+    -T${CMAKE_SOURCE_DIR}/STM32F407ZGTx_FLASH.ld
+    -Wl,--gc-sections -Wl,-Map=$<TARGET_FILE_DIR:spark1_datalogger>/spark1_datalogger.map
+    -Wl,--print-memory-usage
+)
+set_target_properties(spark1_datalogger PROPERTIES OUTPUT_NAME "spark1_datalogger" SUFFIX ".elf"
+                      LINK_DEPENDS ${LINKER_SCRIPT})
+add_custom_command(TARGET spark1_datalogger POST_BUILD
+    COMMAND ${CMAKE_OBJCOPY} -O ihex $<TARGET_FILE:spark1_datalogger> spark1_datalogger.hex
+    COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:spark1_datalogger> spark1_datalogger.bin
+    COMMAND ${CMAKE_SIZE} $<TARGET_FILE:spark1_datalogger>
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+    COMMENT "生成 spark1_datalogger.hex / .bin")
+
 # ------------------------------------------------------------------ 生成 hex / bin
 add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
     COMMAND ${CMAKE_OBJCOPY} -O ihex   $<TARGET_FILE:${PROJECT_NAME}> ${PROJECT_NAME}.hex

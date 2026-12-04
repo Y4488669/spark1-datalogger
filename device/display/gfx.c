@@ -46,6 +46,11 @@ void Gfx_Flush(void)
                         s_strip);
 }
 
+int Gfx_Visible(int y, int h)
+{
+    return ((y + h) > s_strip_y) && (y < (s_strip_y + GFX_STRIP_ROWS));
+}
+
 void Gfx_Px(int x, int y, uint16_t color)
 {
     const int row = y - s_strip_y;

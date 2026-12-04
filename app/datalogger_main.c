@@ -1,0 +1,39 @@
+/**
+  ******************************************************************************
+  * @file    datalogger_main.c
+  * @brief   datalogger 应用的入口：采样任务 + 三页界面
+  *
+  *          与主固件（LED 演示）共用板级、设备与内核配置，只是应用层不同：
+  *            spark1_ucos_ii_led  : LED 效果 + 按键演示（UOS-01..03 的验收入口）
+  *            spark1_datalogger   : 三传感器采样 + 三页界面（DL-07/08 的验收入口）
+  *
+  *          启动顺序与主固件一致，具体谁在第几级注册由 core/init 的排序决定：
+  *            Board_Init()                       EARLY → PRE_KERNEL_2
+  *            OSInit()
+  *            sys_init_run_level(POST_KERNEL)    互斥量、消息队列、各任务
+  *            sys_init_run_level(APPLICATION)    依赖前面所有成果的条目
+  *            OSStart()
+  ******************************************************************************
+  */
+
+#include "includes.h"
+
+#include "core/init.h"
+
+#include "board/dwt.h"
+
+int main(void)
+{
+    Board_Init();               /* 板级与设备：EARLY 到 PRE_KERNEL_2 */
+
+    OSInit();                   /* uC/OS-II 初始化 */
+
+    /* POST_KERNEL：Sampler_Init（队列/互斥量/采样任务）、Ui_Init（界面/按键任务） */
+    (void)sys_init_run_level(INIT_LEVEL_POST_KERNEL);
+
+    (void)sys_init_run_level(INIT_LEVEL_APPLICATION);
+
+    OSStart();                  /* 启动多任务调度，永不返回 */
+
+    return 0;
+}

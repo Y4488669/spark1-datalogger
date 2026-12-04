@@ -74,6 +74,7 @@ extern volatile uint32_t g_samp_late_min_ns;
 extern volatile uint32_t g_samp_late_max_ns;
 
 extern volatile int32_t  g_samp_icm_mg[3];        /* 最近一帧加速度（毫重力） */
+extern volatile int32_t  g_samp_icm_ddps[3];      /* 最近一帧角速度（0.1 度/秒） */
 extern volatile int32_t  g_samp_ap_als;           /* 最近一帧光照（原始计数） */
 extern volatile int32_t  g_samp_ap_prox;          /* 最近一帧接近（原始计数） */
 extern volatile int32_t  g_samp_aht_temp_mc;      /* 最近一帧温度（毫摄氏度） */

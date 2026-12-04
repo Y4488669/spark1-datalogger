@@ -40,6 +40,7 @@
 #   DL-07.1~07    采样任务：三个任务都已创建、优先级与栈来自 app_cfg.h、
 #                 样本有落地缓冲（不投栈变量）、时序用 DWT、周期用周期数相减
 #   DL-08.4~06    显示屏：条带画布不申请整屏缓冲、FSMC 8 位/两套时序/RS 偏移
+#   DL-09.1~05    datalogger 界面：三页、状态字通信（不新增互斥量）、无 printf
 #   UOS-10.4      硬浮点构建：ABI 标注 VFP、PendSV 里有 S16-S31 存取、
 #                 OSTaskStkInit 预留 16 字、EARLY 级使能 FPU
 
@@ -426,6 +427,24 @@ chk "DL-08.6 RGB565（COLMOD=0x65）" \
     "$(ge "$(code_lines device/display/st7789v.c | grep -c '0x65u')" 1)" "yes"
 chk "驱动里没有 HAL_Delay（统一用 Delay_Ms）" \
     "$(code_lines device/display/st7789v.c | grep -c 'HAL_Delay' || true)" "0"
+
+echo
+echo "--- DL-09 datalogger 界面 ---"
+UI=app/ui.c
+chk "DL-09.1 三页都实现了" \
+    "$(for f in page_env page_vib page_stat; do code_lines $UI | grep -q "static void $f(" && echo -n y; done)" "yyy"
+chk "DL-09.1 四个按键事件都处理了" \
+    "$(for f in KEY_EVENT_KEY0 KEY_EVENT_KEY1 KEY_EVENT_KEY2 KEY_EVENT_UP; do code_lines $UI | grep -q "$f" && echo -n y; done)" "yyyy"
+chk "DL-09.5 界面状态只有一个 32 位字" \
+    "$(code_lines $UI | grep -c 'static volatile uint32_t s_ui_state' || true)" "1"
+chk "DL-09.5 界面里没有互斥量" \
+    "$(code_lines $UI | grep -cE 'OSMutex(Pend|Post|Create)' || true)" "0"
+chk "DL-09.x 界面里没有 printf/snprintf" \
+    "$(code_lines $UI | grep -cE '\b(sn)?printf\(' || true)" "0"
+chk "DL-09.2 绘制前先判条带可见性" \
+    "$(ge "$(code_lines $UI | grep -c 'Gfx_Visible')" 3)" "yes"
+chk "DL-09.3 状态机自检存在" \
+    "$(ge "$(code_lines $UI | grep -c 'ui_state_selftest')" 2)" "yes"
 
 echo
 echo "--- UOS-10 硬浮点移植层（读源码与构建产物）---"

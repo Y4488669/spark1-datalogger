@@ -1,0 +1,476 @@
+/**
+  ******************************************************************************
+  * @file    ui.c
+  * @brief   三页界面与按键处理
+  *
+  *          分工：
+  *            Task_Ui  (prio 5)：按刷新率重绘当前页；每页 16 条条带逐条推送
+  *            Task_Key (prio 6)：每 10 ms 扫一次按键，把事件翻译成状态字的变化
+  *
+  *          任务间状态只有**一个 32 位字** s_ui_state（页号、刷新率、背光、脏位
+  *          各占几位）。Cortex-M 上对齐的 32 位读写在单条指令里完成，所以
+  *          不需要互斥量——也就省掉一个 PIP 优先级（本工程 1..8 已经被
+  *          采样任务、LED/按键任务、输出任务和 I²C 互斥量占满）。
+  *
+  *          数值格式化不用 printf：newlib 的 printf 会把浮点/宽字符实现拉进来
+  *          （链接时会报 dangerous relocation），这里手写定点格式化。
+  ******************************************************************************
+  */
+
+#include "includes.h"
+
+#include "core/init.h"
+
+#include "app/app_cfg.h"
+#include "app/sampler.h"
+#include "app/ui.h"
+
+#include "board/devices.h"
+#include "board/dwt.h"
+#include "board/key.h"
+#include "board/lcd.h"
+
+#include "device/device.h"
+#include "device/display/display.h"
+#include "device/display/gfx.h"
+
+/* ------------------------------------------------------------------ 状态字 */
+
+/* 位布局：页号 [1:0]、刷新率档 [3:2]、背光 [4]、脏位 [5] */
+#define UI_PAGE_MASK      0x3u
+#define UI_RATE_SHIFT     2
+#define UI_RATE_MASK      0x3u
+#define UI_BACKLIGHT_BIT  (1u << 4)
+#define UI_DIRTY_BIT      (1u << 5)
+
+static volatile uint32_t s_ui_state;
+
+volatile uint32_t g_ui_loops;
+volatile uint32_t g_ui_pages;
+volatile uint32_t g_ui_page;
+volatile uint32_t g_ui_refresh_hz;
+volatile uint32_t g_ui_frame_us;
+volatile uint32_t g_ui_draw_us;
+volatile uint32_t g_ui_flush_us;
+volatile uint32_t g_ui_clear_us;
+volatile uint32_t g_ui_key_events;
+volatile int32_t  g_ui_backlight = 1;
+volatile int32_t  g_ui_err;
+volatile int32_t  g_ui_selftest_ok;
+volatile uint32_t g_ui_selftest_steps;
+
+static OS_STK s_stk_ui[SAMPLE_TASK_STK_SIZE];       /* 与采样任务同尺寸，够用 */
+static OS_STK s_stk_key[SAMPLE_TASK_STK_SIZE];
+
+/* 刷新率档位 */
+static const uint32_t s_rate_hz[] = { 30u, 10u, 2u };
+
+/* ------------------------------------------------------------------ 小工具 */
+
+/** @brief 把整数写成定点小数：value 单位 1e-(decimals) */
+static void fmt_fixed(char *out, int32_t value, int decimals, int width)
+{
+    char digits[12];
+    int n = 0;
+    int pos = 0;
+    int neg = (value < 0);
+    uint32_t mag = (uint32_t)(neg ? -value : value);
+    uint32_t div = 1u;
+    int i;
+
+    for (i = 0; i < decimals; i++) {
+        div *= 10u;
+    }
+
+    /* 整数部分 */
+    {
+        uint32_t ipart = mag / div;
+        char tmp[10];
+        int m = 0;
+
+        do {
+            tmp[m++] = (char)('0' + (ipart % 10u));
+            ipart /= 10u;
+        } while ((ipart != 0u) && (m < (int)sizeof(tmp)));
+
+        for (i = m - 1; i >= 0; i--) {
+            digits[n++] = tmp[i];
+        }
+    }
+
+    if (decimals > 0) {
+        uint32_t frac = mag % div;
+
+        digits[n++] = '.';
+        for (i = decimals; i > 0; i--) {
+            uint32_t d = frac / (uint32_t)(i == 1 ? 1u : (i == 2 ? 10u : 100u));
+
+            digits[n++] = (char)('0' + (d % 10u));
+        }
+    }
+
+    if (neg) {
+        out[pos++] = '-';
+    }
+    /* 右对齐到 width 列 */
+    for (i = n; i < (width - (neg ? 1 : 0)); i++) {
+        out[pos++] = ' ';
+    }
+    for (i = 0; i < n; i++) {
+        out[pos++] = digits[i];
+    }
+    out[pos] = '\0';
+}
+
+/** @brief 带可见性判断的文本绘制（条带没覆盖到就整个跳过） */
+static void text_if_visible(int x, int y, const char *text, int scale, uint16_t color)
+{
+    if (Gfx_Visible(y, GFX_CHAR_H(scale)) == 0) {
+        return;
+    }
+    Gfx_Text(x, y, text, scale, color);
+}
+
+/** @brief 在当前条带里画一行 "标签: 值 单位"；值右对齐避免数字跳动 */
+static void draw_row(int y, const char *label, const char *value, const char *unit,
+                     uint16_t color)
+{
+    if (Gfx_Visible(y, GFX_CHAR_H(GFX_TEXT_SCALE_LARGE)) == 0) {
+        return;
+    }
+    text_if_visible(4, y, label, GFX_TEXT_SCALE_SMALL, color);
+    text_if_visible(92, y, value, GFX_TEXT_SCALE_LARGE, color);
+    if (unit != NULL) {
+        text_if_visible(180, y + 4, unit, GFX_TEXT_SCALE_SMALL, GFX_COLOR_DIM);
+    }
+}
+
+/* ------------------------------------------------------------------ 三页内容 */
+
+/** 第 0 页：环境（温湿度 + 光照/接近） */
+static void page_env(int y, int row0)
+{
+    char buf[16];
+
+    text_if_visible(4, row0, "ENVIRONMENT", GFX_TEXT_SCALE_SMALL, GFX_COLOR_ACCENT);
+
+    fmt_fixed(buf, g_samp_aht_temp_mc, 1, 6);       /* 毫摄氏度 → x.x */
+    draw_row(row0 + 18, "TEMP C", buf, "", GFX_COLOR_FG);
+
+    /* 湿度存的是百万分之一：除以 10000 得到 0.01 % */
+    fmt_fixed(buf, g_samp_aht_hum_mppm / 10000, 2, 6);
+    draw_row(row0 + 42, "HUMI %", buf, "", GFX_COLOR_FG);
+
+    fmt_fixed(buf, g_samp_ap_als, 0, 6);
+    draw_row(row0 + 66, "LIGHT", buf, "count", GFX_COLOR_WARN);
+
+    fmt_fixed(buf, g_samp_ap_prox, 0, 6);
+    draw_row(row0 + 90, "PROX", buf, "count", GFX_COLOR_WARN);
+
+    /* 光照条：把 ALS 计数按 0..4095 映射到 0..200 像素 */
+    if (Gfx_Visible(row0 + 112, 6) != 0) {
+        int w = (int)(g_samp_ap_als / 20);
+
+        if (w > 200) {
+            w = 200;
+        }
+        if (w > 0) {
+            Gfx_Rect(4, row0 + 112, w, 6, GFX_COLOR_ACCENT);
+        }
+    }
+    (void)y;
+}
+
+/** 第 1 页：振动（ICM-20608 加速度 + 角速度） */
+static void page_vib(int y, int row0)
+{
+    char buf[16];
+    char tri[20];
+    int len = 0;
+    int32_t ax = g_samp_icm_mg[0];
+    int32_t ay = g_samp_icm_mg[1];
+    int32_t az = g_samp_icm_mg[2];
+    uint32_t sq = (uint32_t)(ax * ax) + (uint32_t)(ay * ay) + (uint32_t)(az * az);
+    uint32_t root = 0;
+    uint32_t rem = 0;
+
+    text_if_visible(4, row0, "VIBRATION", GFX_TEXT_SCALE_SMALL, GFX_COLOR_ACCENT);
+
+    /* 三轴写在同一个字符串里，省纵向空间 */
+    {
+        const char axis[3] = { 'x', 'y', 'z' };
+        int32_t val[3];
+
+        val[0] = ax; val[1] = ay; val[2] = az;
+        for (int i = 0; i < 3; i++) {
+            char v[12];
+
+            tri[len++] = axis[i];
+            fmt_fixed(v, val[i], 0, 4);
+            for (int k = 0; v[k] != '\0' && len < 18; k++) {
+                tri[len++] = v[k];
+            }
+        }
+        tri[len] = '\0';
+    }
+    text_if_visible(4, row0 + 16, tri, GFX_TEXT_SCALE_LARGE, GFX_COLOR_FG);
+    text_if_visible(4, row0 + 36, "accel mg", GFX_TEXT_SCALE_SMALL, GFX_COLOR_DIM);
+
+    /* 整数开方：16 次迭代对 32 位输入足够 */
+    for (int i = 0; i < 16; i++) {
+        root <<= 1;
+        rem = (rem << 2) | (sq >> 30);
+        sq <<= 2;
+        if (root < rem) {
+            rem -= root + 1u;
+            root += 2u;
+        }
+    }
+    fmt_fixed(buf, (int32_t)(root >> 1), 0, 6);
+    draw_row(row0 + 52, "|a| mg", buf, "", GFX_COLOR_ACCENT);
+
+    /* 角速度：0.1 度/秒 → x.x */
+    fmt_fixed(buf, g_samp_icm_ddps[0], 1, 6);
+    draw_row(row0 + 74, "GX dps", buf, "", GFX_COLOR_FG);
+    fmt_fixed(buf, g_samp_icm_ddps[1], 1, 6);
+    draw_row(row0 + 94, "GY dps", buf, "", GFX_COLOR_FG);
+    fmt_fixed(buf, g_samp_icm_ddps[2], 1, 6);
+    draw_row(row0 + 114, "GZ dps", buf, "", GFX_COLOR_FG);
+    (void)y;
+}
+
+/** 第 2 页：采样状态 */
+static void page_stat(int y, int row0)
+{
+    char buf[16];
+
+    text_if_visible(4, row0, "SAMPLER", GFX_TEXT_SCALE_SMALL, GFX_COLOR_ACCENT);
+
+    fmt_fixed(buf, (int32_t)g_samp_fast_count, 0, 6);
+    draw_row(row0 + 16, "FAST", buf, "200Hz", GFX_COLOR_FG);
+
+    fmt_fixed(buf, (int32_t)g_samp_med_count, 0, 6);
+    draw_row(row0 + 40, "MED", buf, "10Hz", GFX_COLOR_FG);
+
+    fmt_fixed(buf, (int32_t)g_samp_slow_count, 0, 6);
+    draw_row(row0 + 64, "SLOW", buf, "1Hz", GFX_COLOR_FG);
+
+    fmt_fixed(buf, (int32_t)g_samp_period_max_us, 0, 6);
+    draw_row(row0 + 88, "PERIOD", buf, "us max", GFX_COLOR_WARN);
+
+    fmt_fixed(buf, (int32_t)g_samp_post_fail, 0, 6);
+    draw_row(row0 + 112, "DROP", buf, "", GFX_COLOR_WARN);
+    (void)y;
+}
+
+/* ------------------------------------------------------------------ 绘制一页 */
+
+static int ui_draw_page(uint32_t page)
+{
+    uint32_t t0 = DWT_NowCycles();
+    uint32_t draw_cyc = 0u;
+    uint32_t flush_cyc = 0u;
+    const int total = GFX_STRIP_COUNT;
+
+    for (int strip = 0; strip < total; strip++) {
+        const int y = strip * GFX_STRIP_ROWS;
+        uint32_t mark = DWT_NowCycles();
+
+        /* Gfx_Begin() 已经把整条清成背景色（0 = 黑），不要再画一遍底色：
+         * 那等于每页多刷一次整屏，实测占整页耗时的三分之一。 */
+        Gfx_Begin(y);
+
+        /* 顶部标题条与底部状态条：跨越的条带各自画自己那一段 */
+        if (Gfx_Visible(0, 14) != 0) {
+            Gfx_Rect(0, 0, GFX_W, 14, GFX_COLOR_DIM);
+        }
+        if (Gfx_Visible(GFX_H - 12, 12) != 0) {
+            Gfx_Rect(0, GFX_H - 12, GFX_W, 12, GFX_COLOR_DIM);
+        }
+
+        text_if_visible(4, 3, "SPARK1 DATALOGGER", GFX_TEXT_SCALE_SMALL, GFX_COLOR_FG);
+        {
+            char p[10];
+            int n = 0;
+
+            p[n++] = 'p'; p[n++] = 'a'; p[n++] = 'g'; p[n++] = 'e';
+            p[n++] = ' ';
+            p[n++] = (char)('1' + (char)page);
+            p[n] = '\0';
+            text_if_visible(4, GFX_H - 10, p, GFX_TEXT_SCALE_SMALL, GFX_COLOR_FG);
+        }
+
+        switch (page) {
+        case 0: page_env(y, 18); break;
+        case 1: page_vib(y, 18); break;
+        default: page_stat(y, 18); break;
+        }
+
+        draw_cyc += DWT_NowCycles() - mark;
+
+        mark = DWT_NowCycles();
+        Gfx_Flush();
+        flush_cyc += DWT_NowCycles() - mark;
+    }
+
+    g_ui_draw_us  = draw_cyc / DWT_CyclesPerUs();
+    g_ui_flush_us = flush_cyc / DWT_CyclesPerUs();
+    g_ui_frame_us = (DWT_NowCycles() - t0) / DWT_CyclesPerUs();
+    (void)page;
+    return 0;
+}
+
+/* ------------------------------------------------------------------ 任务 */
+
+static void Task_Ui(void *pdata)
+{
+    (void)pdata;
+
+    for (;;) {
+        const uint32_t st = s_ui_state;
+        const uint32_t page = st & UI_PAGE_MASK;
+        const uint32_t rate = (st >> UI_RATE_SHIFT) & UI_RATE_MASK;
+        const uint32_t hz = s_rate_hz[(rate < 3u) ? rate : 0u];
+        const uint32_t period_ms = (1000u / hz);
+
+        g_ui_loops++;
+
+        /* 页面显示的是实时数据，所以每轮都重画。脏位只用来标记"状态变了"，
+         * 不再用它决定要不要画——第一版用脏位决定重绘，结果页面画一次就不动了。 */
+        (void)ui_draw_page(page);
+        g_ui_page = page;
+        g_ui_refresh_hz = hz;
+        g_ui_pages++;
+        s_ui_state = s_ui_state & ~UI_DIRTY_BIT;
+
+        OSTimeDly((INT16U)(period_ms ? period_ms : 1u));
+    }
+}
+
+/**
+  * @brief 把一个按键事件应用到状态字上
+  * @note  抽成函数是为了让自检能直接走同一段状态迁移（按键本身要靠人按，
+  *        但"按了以后状态怎么变"可以用软件验证）。
+  */
+static void ui_apply_event(key_event_t ev)
+{
+    uint32_t st = s_ui_state;
+    uint32_t page = st & UI_PAGE_MASK;
+    uint32_t rate = (st >> UI_RATE_SHIFT) & UI_RATE_MASK;
+
+    switch (ev) {
+    case KEY_EVENT_KEY0:                                /* LEFT：上一页 */
+        page = (page == 0u) ? 2u : (page - 1u);
+        break;
+    case KEY_EVENT_KEY2:                                /* RIGHT：下一页 */
+        page = (page + 1u) % 3u;
+        break;
+    case KEY_EVENT_KEY1:                                /* DOWN：换刷新率 */
+        rate = (rate + 1u) % 3u;
+        break;
+    case KEY_EVENT_UP:                                  /* UP：背光开关 */
+        st ^= UI_BACKLIGHT_BIT;
+        g_ui_backlight = ((st & UI_BACKLIGHT_BIT) != 0u) ? 1 : 0;
+        Lcd_Backlight(g_ui_backlight);
+        break;
+    default:
+        return;
+    }
+
+    s_ui_state = (st & ~(UI_PAGE_MASK | (UI_RATE_MASK << UI_RATE_SHIFT))) |
+                 (page & UI_PAGE_MASK) |
+                 ((rate & UI_RATE_MASK) << UI_RATE_SHIFT) |
+                 UI_DIRTY_BIT;
+    g_ui_key_events++;
+}
+
+static void Task_Key(void *pdata)
+{
+    (void)pdata;
+
+    for (;;) {
+        key_event_t ev = KEY_Scan();
+
+        if (ev != KEY_EVENT_NONE) {
+            ui_apply_event(ev);
+        }
+
+        OSTimeDlyHMSM(0u, 0u, 0u, KEY_SCAN_PERIOD_MS);
+    }
+}
+
+/* ------------------------------------------------------------------ 初始化 */
+
+/** @brief 界面状态机自检：不依赖人按键，直接跑状态迁移 */
+static int ui_state_selftest(void)
+{
+    uint32_t ok = 1u;
+    uint32_t page;
+    uint32_t rate;
+
+    /* 起始：第 0 页、10 Hz（档位 1） */
+    s_ui_state = 0u | (1u << UI_RATE_SHIFT) | UI_BACKLIGHT_BIT;
+
+    ui_apply_event(KEY_EVENT_KEY2);                 /* 下一页 → 1 */
+    page = s_ui_state & UI_PAGE_MASK;
+    ok &= (page == 1u) ? 1u : 0u;
+
+    ui_apply_event(KEY_EVENT_KEY2);                 /* 下一页 → 2 */
+    page = s_ui_state & UI_PAGE_MASK;
+    ok &= (page == 2u) ? 1u : 0u;
+
+    ui_apply_event(KEY_EVENT_KEY2);                 /* 下一页 → 回 0 */
+    page = s_ui_state & UI_PAGE_MASK;
+    ok &= (page == 0u) ? 1u : 0u;
+
+    ui_apply_event(KEY_EVENT_KEY0);                 /* 上一页 → 2 */
+    page = s_ui_state & UI_PAGE_MASK;
+    ok &= (page == 2u) ? 1u : 0u;
+
+    ui_apply_event(KEY_EVENT_KEY1);                 /* 换刷新率 → 档位 2 */
+    rate = (s_ui_state >> UI_RATE_SHIFT) & UI_RATE_MASK;
+    ok &= (rate == 2u) ? 1u : 0u;
+
+    g_ui_selftest_steps = 5u;
+    g_ui_selftest_ok = (int32_t)ok;
+
+    /* 复位到默认状态：第 0 页、10 Hz、背光开 */
+    s_ui_state = 0u | (1u << UI_RATE_SHIFT) | UI_BACKLIGHT_BIT | UI_DIRTY_BIT;
+    return (ok != 0u) ? 0 : -1;
+}
+
+int Ui_Init(void)
+{
+    /* 初始状态：第 0 页、10 Hz、背光开、需要重画 */
+    s_ui_state = (0u & UI_PAGE_MASK) | ((1u & UI_RATE_MASK) << UI_RATE_SHIFT) |
+                 UI_BACKLIGHT_BIT | UI_DIRTY_BIT;
+
+    Lcd_Backlight(1);
+    (void)ui_state_selftest();
+
+    if (Gfx_Init(DEVICE_GET(dev_lcd)) != 0) {
+        g_ui_err++;
+        return -1;
+    }
+
+    /* 单独量一次整屏填充：这时还没有任务在跑，能干净地反映 FSMC 写吞吐。
+     * 与运行中测到的 flush 对比，可以区分"FSMC 慢"与"被采样任务抢占"。 */
+    {
+        uint32_t t0 = DWT_NowCycles();
+
+        (void)display_clear(DEVICE_GET(dev_lcd), DISPLAY_BLACK);
+        g_ui_clear_us = (DWT_NowCycles() - t0) / DWT_CyclesPerUs();
+    }
+
+    if (OSTaskCreate(Task_Ui, (void *)0, &s_stk_ui[SAMPLE_TASK_STK_SIZE - 1],
+                     UI_TASK_PRIO) != OS_ERR_NONE) {
+        return -1;
+    }
+    if (OSTaskCreate(Task_Key, (void *)0, &s_stk_key[SAMPLE_TASK_STK_SIZE - 1],
+                     KEY_TASK_PRIO) != OS_ERR_NONE) {
+        return -1;
+    }
+    return 0;
+}
+
+SYS_INIT(Ui_Init, POST_KERNEL, 20);
