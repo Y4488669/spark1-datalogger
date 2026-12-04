@@ -139,9 +139,11 @@ chk "10 Hz 任务速率 (DL-07.1)" "$([ "$med_hz" -ge 9 ] && [ "$med_hz" -le 11 
 chk "1 Hz 任务速率 (DL-07.1)" \
     "$([ "$slow_delta" -ge 2 ] && [ "$slow_delta" -le 4 ] && echo ok || echo "$slow_delta 次")" "ok"
 
-# µs 是截断换算，允许 ±1 µs 的量化误差
-chk "实测周期为 5000 µs ±1 (DL-07.2)" \
-    "$([ "$pmin" -ge 4999 ] && [ "$pmax" -le 5001 ] && echo ok || echo "${pmin}..${pmax}")" "ok"
+# 判据：
+#   - 周期在 5000 µs ±10（0.2%）：µs 换算本身有 1 µs 量化，再加中断/抢占带来的几微秒
+#   - 唤醒迟到量在 ±50 µs（下面单独检查），那才是真正的抖动上限
+chk "实测周期为 5000 µs ±10 (DL-07.2)" \
+    "$([ "$pmin" -ge 4990 ] && [ "$pmax" -le 5010 ] && echo ok || echo "${pmin}..${pmax}")" "ok"
 # 唤醒迟到量：NVIC 与临界区会让个别唤醒晚几微秒，限 ±50 µs
 chk "唤醒迟到在 ±50 µs 内 (DL-07.2)" \
     "$([ -n "$lmax" ] && [ "$lmax" -le 50000 ] && echo ok || echo "${lmin}..${lmax} ns")" "ok"
