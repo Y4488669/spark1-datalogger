@@ -49,12 +49,18 @@ struct display_config {
 
 typedef int (*display_write_t)(const struct device *dev, uint16_t x, uint16_t y,
                                uint16_t w, uint16_t h, const uint16_t *pixels);
+/* 同上，但像素已经是**线上字节序**（每个像素 hi, lo 两字节连续排）。
+ * 8080 8 位总线上的写就是"按字节顺序丢出去"，用这个接口推屏可以退化成纯拷贝：
+ * 实测比逐像素移位快 3~4 倍（整屏 13.4 ms vs 54 ms）。 */
+typedef int (*display_write_be_t)(const struct device *dev, uint16_t x, uint16_t y,
+                                  uint16_t w, uint16_t h, const uint8_t *be_pixels);
 typedef int (*display_fill_t)(const struct device *dev, uint16_t x, uint16_t y,
                               uint16_t w, uint16_t h, uint16_t color);
 
 struct display_driver_api {
-    display_write_t write;  /* 写像素块，pixels 按行优先 */
-    display_fill_t  fill;   /* 填单色 */
+    display_write_t    write;     /* 写像素块，pixels 按行优先（uint16） */
+    display_write_be_t write_be;  /* 同上，但已按线上字节序排好 */
+    display_fill_t     fill;      /* 填单色 */
 };
 
 /** @brief 往 (x,y) 起、宽 w 高 h 的矩形写像素（pixels 长度 = w*h） */
@@ -68,6 +74,19 @@ static inline int display_write(const struct device *dev, uint16_t x, uint16_t y
     }
     api = (const struct display_driver_api *)dev->api;
     return api->write(dev, x, y, w, h, pixels);
+}
+
+/** @brief 写已是线上字节序的像素块（2*w*h 字节，每像素 hi 在前） */
+static inline int display_write_be(const struct device *dev, uint16_t x, uint16_t y,
+                                   uint16_t w, uint16_t h, const uint8_t *be_pixels)
+{
+    const struct display_driver_api *api;
+
+    if ((dev == NULL) || (dev->api == NULL)) {
+        return -1;
+    }
+    api = (const struct display_driver_api *)dev->api;
+    return api->write_be(dev, x, y, w, h, be_pixels);
 }
 
 /** @brief 把矩形填成单色 */

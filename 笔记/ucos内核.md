@@ -138,7 +138,7 @@ typedef struct os_event {
     void    *OSEventPtr;                     /* 指向消息本体或队列结构体 */
     INT16U   OSEventCnt;                     /* 信号量计数（其他类型不用） */
     OS_PRIO  OSEventGrp;                     /* 等待该事件的任务所在的组 */
-    OS_PRIO  OSEventTbl[OS_EVENT_TBL_SIZE];  /* 等待该事件的任务位图 */
+    OS_PRIO  OSEventTbl[OS_EVENT_TBL_SIZE];  /* 等待该事件的任务位图 */  这个和当前的实际任务数量有关，并且呢一个任务对应着一个格子，这个是一个二元数组，分为OS_EVENT_TBL_SIZE行，8列，每个任务对应自己的位置，当然这是一个事件对应所有的任务啊
 #if OS_EVENT_NAME_EN > 0u
     INT8U   *OSEventName;                    /* 事件名（调试用） */
 #endif

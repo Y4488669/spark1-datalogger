@@ -456,8 +456,8 @@ chk "DL-09.5 界面状态只有一个 32 位字" \
     "$(code_lines $UI | grep -c 'static volatile uint32_t s_ui_state' || true)" "1"
 chk "DL-09.6 UP 加快 / DOWN 变慢" \
     "$(for f in 'rate = (rate + 1u) % UI_RATE_COUNT' 'rate = (rate == 0u) ? (UI_RATE_COUNT - 1u) : (rate - 1u)'; do code_lines app/ui.c | grep -qF "$f" && echo -n y; done)" "yy"
-chk "DL-09.7 三档刷新率是 15/10/2 Hz" \
-    "$(code_lines app/ui.c | grep -c 's_rate_hz\[\] = { 15u, 10u, 2u }' || true)" "1"
+chk "DL-09.7 三档刷新率是 25/10/2 Hz" \
+    "$(code_lines app/ui.c | grep -cF 's_rate_hz[] = { 25u, 10u, 2u }' || true)" "1"
 chk "DL-09.6 有操作提示行" \
     "$(code_lines app/ui.c | grep -c 'L/R:page  UP/DOWN:rate' || true)" "1"
 chk "DL-09.6 背光常亮（按键不再切背光）" \

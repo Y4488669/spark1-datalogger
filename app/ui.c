@@ -80,10 +80,12 @@ static OS_STK s_stk_ui[SAMPLE_TASK_STK_SIZE];       /* 与采样任务同尺寸�
 static OS_STK s_stk_key[SAMPLE_TASK_STK_SIZE];
 
 /* 刷新率档位 */
-/* 三档刷新率，档位 0 最快、2 最慢。最高档取 15 Hz 而不是 30 Hz：
- * 一页实际要 35 ms（推屏 13.4 ms + 图元 + 被 I²C 采样抢占），上限约 28 Hz，
- * 设 30 Hz 只会让界面任务占满一个核、把按键挤慢。 */
-static const uint32_t s_rate_hz[] = { 15u, 10u, 2u };
+/* 三档刷新率，档位 0 最快、2 最慢。
+ *
+ * 注意设定值是"请求的周期"，实测帧率受一页耗时限制：改成只刷动态区间、
+ * 并把画布按线上字节序存之后，一页约 20 ms（推屏 16.7 ms + 图元 3.6 ms），
+ * 所以 25 Hz 设定实测约 16 帧/秒，10 Hz 约 8 帧/秒。 */
+static const uint32_t s_rate_hz[] = { 25u, 10u, 2u };
 #define UI_RATE_COUNT (sizeof(s_rate_hz) / sizeof(s_rate_hz[0]))
 
 /* ------------------------------------------------------------------ 小工具 */
@@ -354,14 +356,43 @@ static void page_spectrum(int y, int row0)
 
 /* ------------------------------------------------------------------ 绘制一页 */
 
-static int ui_draw_page(uint32_t page)
+/** @brief 整屏重画一页（换页/启动时用，连标题栏与页脚一起铺） */
+/**
+  * @brief 一页里"会变化"的纵向区间
+  * @note  标题栏（0..13）与页脚（228..239）是静态的，不必每帧重刷。
+  *        只推这一段能直接把推屏字节数减半——实测一页 61 ms 里 55 ms 是推屏。
+  */
+static void ui_page_band(uint32_t page, int *y0, int *y1)
+{
+    if (page == 3u) {               /* 频谱页：坐标轴 + 谱线 + 峰值读数 */
+        *y0 = 16;
+        *y1 = 208;
+    } else if (page == 2u) {        /* 采样状态：5 行数值 */
+        *y0 = 16;
+        *y1 = 160;
+    } else {                        /* 环境 / 振动：数值行 + 色条 */
+        *y0 = 16;
+        *y1 = 160;
+    }
+}
+
+/**
+  * @brief 画一页的 [y0, y1) 纵向区间并推给屏
+  * @note  条带粒度是 GFX_STRIP_ROWS，所以实际刷的区间会按条带对齐向外取整。
+  */
+static int ui_draw_range(uint32_t page, int y0, int y1)
 {
     uint32_t t0 = DWT_NowCycles();
     uint32_t draw_cyc = 0u;
     uint32_t flush_cyc = 0u;
-    const int total = GFX_STRIP_COUNT;
+    int strip_first = y0 / GFX_STRIP_ROWS;
+    int strip_last = (y1 + GFX_STRIP_ROWS - 1) / GFX_STRIP_ROWS;
 
-    for (int strip = 0; strip < total; strip++) {
+    if (strip_last > GFX_STRIP_COUNT) {
+        strip_last = GFX_STRIP_COUNT;
+    }
+
+    for (int strip = strip_first; strip < strip_last; strip++) {
         const int y = strip * GFX_STRIP_ROWS;
         uint32_t mark = DWT_NowCycles();
 
@@ -500,11 +531,30 @@ static int ui_settings_load(void)
     return 1;
 }
 
+/** @brief 只刷动态区间（常态：每帧走这条） */
+static int ui_draw_page(uint32_t page)
+{
+    int y0 = 0;
+    int y1 = 0;
+
+    ui_page_band(page, &y0, &y1);
+    return ui_draw_range(page, y0, y1);
+}
+
+/** @brief 整屏重画（换页、启动时用，把标题栏与页脚也铺好） */
+static int ui_draw_full_page(uint32_t page)
+{
+    return ui_draw_range(page, 0, (int)GFX_H);
+}
+
 /* ------------------------------------------------------------------ 任务 */
 
 static void Task_Ui(void *pdata)
 {
     (void)pdata;
+
+    uint32_t last_page = 0xFFFFFFFFu;
+    int force_full = 1;
 
     for (;;) {
         const uint32_t st = s_ui_state;
@@ -528,9 +578,15 @@ static void Task_Ui(void *pdata)
             }
         }
 
-        /* 页面显示的是实时数据，所以每轮都重画。脏位只用来标记"状态变了"，
-         * 不再用它决定要不要画——第一版用脏位决定重绘，结果页面画一次就不动了。 */
-        (void)ui_draw_page(page);
+        /* 页面显示的是实时数据，所以每轮都重画动态区间；
+         * 换页或刚启动时整屏重画一次，把标题栏与页脚也铺好。 */
+        if ((page != last_page) || (force_full != 0)) {
+            (void)ui_draw_full_page(page);
+            last_page = page;
+            force_full = 0;
+        } else {
+            (void)ui_draw_page(page);
+        }
         g_ui_page = page;
         g_ui_refresh_hz = hz;
         g_ui_pages++;

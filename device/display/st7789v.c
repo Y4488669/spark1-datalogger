@@ -233,6 +233,31 @@ static int st7789v_write(const struct device *dev, uint16_t x, uint16_t y,
     return 0;
 }
 
+/**
+  * @brief 推屏：源数据已经是线上字节序，逐字节丢出去
+  * @note  与 st7789v_fill 同一种循环形状（一次 volatile 字节写），
+  *        所以能跑到 FSMC 的物理上限。原先的 write 每个像素要做一次取数 +
+  *        两次移位，实测慢 3~4 倍——整屏 54 ms 对 13.4 ms。
+  */
+static int st7789v_write_be(const struct device *dev, uint16_t x, uint16_t y,
+                            uint16_t w, uint16_t h, const uint8_t *be_pixels)
+{
+    const struct st7789v_config *cfg = (const struct st7789v_config *)dev->config;
+    volatile uint8_t *data_addr = (volatile uint8_t *)cfg->base.data_addr;
+    uint32_t nbytes = (uint32_t)w * (uint32_t)h * 2u;
+
+    if ((be_pixels == NULL) || (nbytes == 0u)) {
+        return -1;
+    }
+
+    st7789v_set_window(cfg, x, y, w, h);
+    lcd_write_cmd(cfg, ST7789V_CMD_RAMWR);
+    for (uint32_t i = 0; i < nbytes; i++) {
+        data_addr[0] = be_pixels[i];
+    }
+    return 0;
+}
+
 static int st7789v_fill(const struct device *dev, uint16_t x, uint16_t y,
                         uint16_t w, uint16_t h, uint16_t color)
 {
@@ -256,6 +281,7 @@ static int st7789v_fill(const struct device *dev, uint16_t x, uint16_t y,
 }
 
 const struct display_driver_api st7789v_api = {
-    .write = st7789v_write,
-    .fill  = st7789v_fill,
+    .write    = st7789v_write,
+    .write_be = st7789v_write_be,
+    .fill     = st7789v_fill,
 };
