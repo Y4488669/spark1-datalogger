@@ -77,6 +77,7 @@ set(COMMON_SOURCES
     board/delay.c
     board/dwt.c
     board/key.c
+    board/lcd.c
     board/uart.c
 )
 
@@ -96,6 +97,8 @@ set(DEVICE_SOURCES
     device/sensor/icm20608.c            # ICM-20608 六轴 IMU 驱动
     device/sensor/ap3216c.c             # AP3216C 光照/红外/接近驱动
     device/sensor/aht21.c               # AHT21 温湿度驱动
+    device/display/st7789v.c            # ST7789V3 显示屏驱动
+    device/display/gfx.c                # 条带画布 + 5×7 字体
 )
 
 # 板级：实例表（相当于 Zephyr 的 devicetree），与 device/ 的驱动分开
@@ -138,6 +141,8 @@ set(DRIVER_SOURCES
     vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_dma_ex.c
     vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_exti.c
     vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_uart.c
+    vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_sram.c    # FSMC：LCD 的 8080 并口
+    vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_ll_fsmc.c
 )
 
 # ------------------------------------------------------------------ 可执行文件
@@ -251,6 +256,35 @@ add_custom_command(TARGET fpu_context POST_BUILD
     COMMAND ${CMAKE_SIZE} $<TARGET_FILE:fpu_context>
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
     COMMENT "生成 fpu_context.hex / .bin")
+
+# ------------------------------------------------------------------ 显示屏自检固件
+# 填色、读回 GRAM 比对、测全屏帧时间。
+#   cmake --build build/Debug --target lcd_test
+add_executable(lcd_test
+    samples/lcd_test/lcd_test.c
+    ${COMMON_SOURCES}
+    ${CORE_SOURCES}
+    ${DEVICE_SOURCES}
+    ${BOARD_SOURCES}
+    ${DRIVER_SOURCES}
+)
+target_include_directories(lcd_test PRIVATE ${INCLUDE_DIRS})
+target_compile_definitions(lcd_test PRIVATE ${MCU_DEFINES})
+target_compile_options(lcd_test PRIVATE -Wall -Wextra -Wno-unused-parameter
+                       -ffunction-sections -fdata-sections -fno-common)
+target_link_options(lcd_test PRIVATE
+    -T${CMAKE_SOURCE_DIR}/STM32F407ZGTx_FLASH.ld
+    -Wl,--gc-sections -Wl,-Map=$<TARGET_FILE_DIR:lcd_test>/lcd_test.map
+    -Wl,--print-memory-usage
+)
+set_target_properties(lcd_test PROPERTIES OUTPUT_NAME "lcd_test" SUFFIX ".elf"
+                      LINK_DEPENDS ${LINKER_SCRIPT})
+add_custom_command(TARGET lcd_test POST_BUILD
+    COMMAND ${CMAKE_OBJCOPY} -O ihex $<TARGET_FILE:lcd_test> lcd_test.hex
+    COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:lcd_test> lcd_test.bin
+    COMMAND ${CMAKE_SIZE} $<TARGET_FILE:lcd_test>
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+    COMMENT "生成 lcd_test.hex / .bin")
 
 # ------------------------------------------------------------------ 传感器自检固件
 # 通过 sensor v1 接口读 ICM-20608，把结果写进 RAM 全局并用串口打印。

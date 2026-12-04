@@ -73,7 +73,8 @@
       "tools/verify-fpu.sh",
       "tools/verify-bus.sh",
       "tools/verify-sensor.sh",
-      "tools/verify-sampler.sh"
+      "tools/verify-sampler.sh",
+      "tools/verify-lcd.sh"
     ]
   },
   "verification": {

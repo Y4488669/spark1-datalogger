@@ -24,6 +24,8 @@
 #include "device/sensor/icm20608.h"   /* ICM-20608 六轴 IMU */
 #include "device/sensor/ap3216c.h"   /* AP3216C 光照/接近 */
 #include "device/sensor/aht21.h"     /* AHT21 温湿度 */
+#include "device/display/st7789v.h"  /* LCD 驱动 */
+#include "board/lcd.h"               /* LCD 命令/数据窗基址 */
 #include "device/led/led_gpio.h"     /* struct led_gpio_config   + 驱动的 api/init */
 #include "device/i2c/i2c_gpio.h"     /* struct i2c_gpio_config   + 驱动的 api/init */
 
@@ -151,3 +153,24 @@ static struct aht21_data aht21_data;
 
 DEVICE_DEFINE(dev_aht21, "AHT21", aht21_init, &aht21_data,
               &aht21_config, PRE_KERNEL_2, 30, &aht21_api);
+
+/* ---------------------------------------------------------------- 显示屏 */
+/* ST7789V3 240×240，FSMC NE3 8 位 8080 总线（命令窗/数据窗差 0x40000）。
+ * 板级的引脚、FSMC 与硬复位在 board/lcd.c（PRE_KERNEL_1/25），
+ * 这里只做屏自己的初始化序列。 */
+static const struct st7789v_config st7789v_config = {
+    .base = {
+        .cmd_addr  = LCD_CMD_ADDR,
+        .data_addr = LCD_DATA_ADDR,
+        .width     = LCD_WIDTH,
+        .height    = LCD_HEIGHT,
+        .x_offset  = 0,
+        .y_offset  = 0,
+    },
+    .ready_ms = 120u,
+};
+
+static struct st7789v_data st7789v_data;
+
+DEVICE_DEFINE(dev_lcd, "LCD", st7789v_init, &st7789v_data, &st7789v_config,
+              PRE_KERNEL_2, 40, &st7789v_api);

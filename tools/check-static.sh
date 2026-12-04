@@ -39,6 +39,7 @@
 #   DL-06.1~04    AHT21 有 0x71/0xBE/0xE1/0xAC 序列、整数运算、无 double
 #   DL-07.1~07    采样任务：三个任务都已创建、优先级与栈来自 app_cfg.h、
 #                 样本有落地缓冲（不投栈变量）、时序用 DWT、周期用周期数相减
+#   DL-08.4~06    显示屏：条带画布不申请整屏缓冲、FSMC 8 位/两套时序/RS 偏移
 #   UOS-10.4      硬浮点构建：ABI 标注 VFP、PendSV 里有 S16-S31 存取、
 #                 OSTaskStkInit 预留 16 字、EARLY 级使能 FPU
 
@@ -404,6 +405,27 @@ chk "DL-07.6 采样任务里没有串口打印" \
          code_lines $SM | sed -n '/Task_SampleSlow/,/^}/p'; } | grep -c 'Log_Printf' || true)" "0"
 chk "DL-07.6 输出任务每 50 ms 抽干队列" \
     "$(code_lines $SM | grep -c 'OSTimeDly(50u)' || true)" "1"
+
+echo
+echo "--- DL-08 显示屏与画布 ---"
+GFX=device/display/gfx.c
+LCDB=board/lcd.c
+chk "DL-08.4 画布缓冲只有 16 行" \
+    "$(code_lines $GFX | grep -c 'GFX_W \* GFX_STRIP_ROWS' || true)" "1"
+chk "DL-08.4 没有整屏帧缓冲（240*240 的静态数组）" \
+    "$( { code_lines $GFX; code_lines device/display/st7789v.c; } | grep -cE '\[ *GFX_W *\* *GFX_H *\]|\[240 *\* *240\]' || true)" "0"
+chk "DL-08.6 FSMC 配成 8 位总线" \
+    "$(code_lines $LCDB | grep -c 'FSMC_NORSRAM_MEM_BUS_WIDTH_8' || true)" "1"
+chk "DL-08.6 读写时序分开（扩展模式）" \
+    "$(code_lines $LCDB | grep -c 'FSMC_EXTENDED_MODE_ENABLE' || true)" "1"
+chk "DL-08.6 写时序 9/8、读时序 15/60" \
+    "$(for n in 9 8 15 60; do code_lines $LCDB | grep -qE "= *$n;" && echo -n y; done)" "yyyy"
+chk "DL-08.6 命令窗与数据窗相差 0x40000" \
+    "$(ge "$(code_lines board/lcd.h | grep -c '0x40000')" 1)" "yes"
+chk "DL-08.6 RGB565（COLMOD=0x65）" \
+    "$(ge "$(code_lines device/display/st7789v.c | grep -c '0x65u')" 1)" "yes"
+chk "驱动里没有 HAL_Delay（统一用 Delay_Ms）" \
+    "$(code_lines device/display/st7789v.c | grep -c 'HAL_Delay' || true)" "0"
 
 echo
 echo "--- UOS-10 硬浮点移植层（读源码与构建产物）---"

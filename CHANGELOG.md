@@ -4,6 +4,30 @@
 
 ## 未发布
 
+### 显示屏与条带画布
+
+- 新增 `board/lcd.{h,c}`：ST7789V3 的板级部分——FSMC 引脚（AF12）、NE3 8 位 8080 总线、
+  读写分开的两套时序（写 9/8、读 15/60 HCLK）、硬复位、背光、TE 脚。
+- 新增 `device/display/`：
+  - `display.h`：极简 display API（`display_write` / `display_fill`）
+  - `st7789v.c`：初始化序列、窗口设置、像素写入；`st7789v_te_enable()` 打开 TE 输出
+  - `gfx.c` + `font5x7.h`：条带画布（16 行 = 7.7 KB）+ 5×7 字体，移植自 Zephyr 侧
+    `dl_gfx.c` / `dl_font5x7.h`。不做整屏帧缓冲（240×240 RGB565 要 115 KB）
+- `board/devices.c` 注册 `dev_lcd`（PRE_KERNEL_2/40）；`vendor` 补
+  `stm32f4xx_hal_sram.c` 与 `stm32f4xx_ll_fsmc.c`（星火一号 SDK 的同代版本）
+- 新增 `samples/lcd_test` 与 `tools/verify-lcd.sh`
+
+真板实测（2026-11-30）：TE 60 个脉冲/秒（面板确实在 60 Hz 刷新）；全屏填色 13376 µs
+（74 fps）；条带画布一整页 21251 µs（47 fps）；驱动无错误。
+
+升级注意：
+- 这块板子的 LCD **读通路不成立**（读回恒定在 0x80 附近，`RDDID` 每次都不一样），
+  不要依赖读回值；用 TE 引脚的脉冲数判断面板是否在跑。
+- Zephyr 板级 DTS 只列了 D0-D7，但 SDK 把 D0-D15 都配了；FSMC 用 8 位模式即可。
+- Zephyr 的 `mipi_dbi_stm32_fmc` 只支持 16 位总线，与板级 DTS 的 8 位配置冲突，
+  不能把 Zephyr 侧当作"已验证"的参考。
+- `snprintf` 会拉进 newlib 的 printf（链接报 dangerous relocation），自检固件里手写格式化。
+
 ### 采样任务与时序（200 / 10 / 1 Hz）
 
 - 新增 `app/sampler.{h,c}`：三个采样任务（ICM-20608 200 Hz、AP3216C 10 Hz、AHT21 1 Hz）

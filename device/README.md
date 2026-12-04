@@ -31,6 +31,11 @@ device/
 │   ├── i2c.c                   通用事务（建在驱动的 write/read 之上）
 │   ├── i2c_gpio.h              软 I²C 驱动的实例配置类型 + 导出的 api/init
 │   └── i2c_gpio.c              位翻转驱动（开漏 + 上拉，DWT 忙等半周期）
+├── display/                  display 子系统
+│   ├── display.h              子系统 API：display_write / display_fill
+│   ├── st7789v.h/.c           ST7789V3 驱动（8080 8 位并口，FSMC NE3）
+│   ├── gfx.h/.c               条带画布（16 行）+ 5×7 字体，不做整屏帧缓冲
+│   └── font5x7.h              ASCII 0x20-0x7e 位图字体
 └── sensor/                   sensor 子系统（只做 Zephyr 的 v1）
     ├── sensor.h                 子系统 API：sample_fetch / channel_get / sensor_value
     ├── sensor.c                 整数单位换算（m/s²→mg、rad/s→0.1 度/秒）
@@ -113,6 +118,7 @@ SYS_INIT(my_step, PRE_KERNEL_1, 15);
 - `tools/verify.sh`：读各设备的 `state.initialized`、各级 init entry 数量（需要板子）
 - `tools/verify-bus.sh`：读自检固件扫描到的 I²C 器件地址（需要板子）
 - `tools/verify-sensor.sh`：读三颗传感器经 sensor v1 接口得到的读数（需要板子，且要静止）
+- `tools/verify-lcd.sh`：读显示屏自检固件测到的 TE 脉冲数与帧时间（需要板子）
 
 ## 当前限制
 

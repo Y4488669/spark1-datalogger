@@ -109,6 +109,33 @@ I2C2 = `0x10`(ES8388) `0x1e`(AP3216C) `0x68`(ICM-20608)，I2C3 = `0x38`(AHT21)�
 - 脚本用 `posted == consumed` 判丢样本是错的（两者不在同一时刻读）。
   改成看固件里消费侧的序号连续性。
 
+### 步骤 6：显示屏与画布（DL-08）
+
+- `vendor` 补 `stm32f4xx_hal_sram.c` 与 `stm32f4xx_ll_fsmc.c`（用星火一号 SDK 的同代版本，
+  Zephyr 模块里的新版本与 vendor 的头文件签名不兼容）
+- `board/lcd.{h,c}`：FSMC 引脚（AF12）、NE3 8 位 8080、读写两套时序、硬复位、背光、TE 脚
+- `device/display/{display.h,st7789v.c,gfx.c,font5x7.h}`：驱动 + 条带画布 + 5×7 字体
+- `board/devices.c` 注册 `dev_lcd`（PRE_KERNEL_2/40）
+- 新增 `samples/lcd_test` 与 `tools/verify-lcd.sh`
+
+满足 DL-08.1~08.6。真板实测：TE 60 Hz、满屏 13376 µs、画布页 21251 µs。
+
+判断硬件用了三处交叉验证：
+1. Zephyr 板级 DTS（引脚、RS=A18、时序、面板参数）；
+2. 星火一号 SDK 的 `drv_lcd.c`（真正在这块板上跑过的 FSMC 配置）；
+3. 探针：TE 引脚的脉冲数。
+
+踩坑：
+1. **Zephyr 的 DTS 只列了 D0-D7**，但 SDK 的 `HAL_SRAM_MspInit` 把 **D0-D15 全配了**。
+   按 DTS 理解"只有 8 根线"会走偏；实际是 8 位 FSMC 模式但从 D0-D7 走数据。
+2. **FSMC 的读时序必须与写分开**（扩展模式 BTR/BWTR）。只设一套时，读回值每次都不一样。
+3. 模式 A 只用到 `ADDSET`/`DATAST`；我第一版把 `ADDHLD`/`CLKDIV`/`DATALAT`/`BUSTURN`
+   也设了非 0，读回更乱。SDK 的做法是只设这两个。
+4. **Zephyr 的 `mipi_dbi_stm32_fmc` 只支持 16 位总线**，与板级 DTS 里写的 8 位冲突——
+   所以不能把 Zephyr 侧当成"已验证"的参考，只能当参数来源。
+5. `snprintf` 会把 newlib 的 printf 拉进来（链接报 "dangerous relocation"），
+   自检固件里改手写十进制格式化。
+
 ## 后续阶段（未开始）
 
 | 阶段 | 内容 | 验收基准（Zephyr 侧实测） |

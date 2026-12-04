@@ -28,6 +28,7 @@ extern "C" {
 #define HAL_PWR_MODULE_ENABLED
 #define HAL_FLASH_MODULE_ENABLED
 #define HAL_UART_MODULE_ENABLED
+#define HAL_SRAM_MODULE_ENABLED     /* FSMC（LCD 的 8080 并口） */
 
 /* ########################## Oscillator Values ############################# */
 
@@ -101,6 +102,9 @@ extern "C" {
 #endif
 #ifdef HAL_UART_MODULE_ENABLED
   #include "stm32f4xx_hal_uart.h"
+#endif
+#ifdef HAL_SRAM_MODULE_ENABLED
+  #include "stm32f4xx_hal_sram.h"
 #endif
 #ifdef HAL_PWR_MODULE_ENABLED
   #include "stm32f4xx_hal_pwr.h"

@@ -31,6 +31,9 @@ DEVICE_DECLARE(dev_icm20608);   /* 六轴 IMU，I²C2 @0x68 */
 DEVICE_DECLARE(dev_ap3216c);    /* 光照/红外/接近，I²C2 @0x1E */
 DEVICE_DECLARE(dev_aht21);      /* 温湿度，I²C3 @0x38 */
 
+/* 显示屏（FSMC 8 位并口） */
+DEVICE_DECLARE(dev_lcd);        /* ST7789V3 240×240 */
+
 /* 板载 RGB LED（共阳，低电平点亮） */
 DEVICE_DECLARE(dev_led_red);
 DEVICE_DECLARE(dev_led_blue);
