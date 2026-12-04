@@ -43,6 +43,26 @@ AHT21 999783 µs；ICM 间隔 100% 落在 5 ms ± 1 ms 内；固件侧投递失�
 升级注意：`STM32F407ZGTx_FLASH.ld` 新增 `.ccmram` 段（NOLOAD），
 CCM 只能由 CPU 访问，不要往里放需要 DMA 的缓冲。
 
+### 板载 Flash 掉电安全日志
+
+- 新增 `device/spi/`（spi 子系统 + STM32F4 驱动，SPI2 10 MHz）与
+  `device/flash/w25q.{h,c}`（W25Q64：页写、4 KB 擦除、JEDEC ID）。
+- 新增 `app/log_store.{h,c}`：4 KB 块的追加日志，**块头最后写**——
+  断电时该块被判无效，重启从上一块末尾继续；写满后环形覆盖最旧的块。
+- 采集卡的帧同时写进日志：**线上格式 = 落盘格式**，PC 端一份解析器两用。
+- 串口命令 `'D'` 触发导出（`tools/log_dump.py` 接收并校验）。
+- 新增 `samples/flash_test`、`tools/verify-flash.sh`、`tools/verify-log.sh`。
+
+真板实测（2026-11-30）：JEDEC `0xEF4017`、扇区擦除 54 ms、页写 1981 µs；
+撕裂块被跳过且续写正确；导出 124 块 / 503888 字节 / 14290 帧、坏 CRC 帧 0。
+容量：8 MB ≈ 全速（211 帧/秒）**约 19 分钟**；降采样可延长。
+
+升级注意：
+- **串口发送改成自己的 TXE 中断排空环形缓冲**。原先用 HAL 逐字节中断接力，
+  出过"卡在等 TC"的偶发死锁（表现为串口偶发完全不发数据）。
+- 串口现在也能收（单字节命令进 8 字节 FIFO），`UART_ReadByte()` 读它。
+- TF 卡方案取消：板载 8 MB 够用，不做 SDIO + FATFS。
+
 ### 配置持久化
 
 - 新增 `board/cfg_store.{h,c}`：内部 Flash 最后一个扇区（0x080E0000，128 KB）的

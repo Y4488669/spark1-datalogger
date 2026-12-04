@@ -34,17 +34,41 @@ extern "C" {
 #define PROTO_SYNC1     0x5Au
 #define PROTO_TYPE_SAMPLE 0x01u
 #define PROTO_TYPE_STATUS 0x02u
+#define PROTO_TYPE_BLOCK  0x10u    /* 日志块切片：块号(2) + 偏移(2) + 长度(2) + 数据 */
 #define PROTO_SAMPLE_LEN  26u
-#define PROTO_FRAME_MAX   (7u + PROTO_SAMPLE_LEN)     /* 同步2+类型1+长度2+载荷+crc4 */
+/* 单帧载荷上限：块切片是 6 + 512 = 518 字节，所以缓冲要按它来。
+ * （早先按样本帧的 24 字节留了 256，块切片全被判"超长"丢弃，
+ *   表现为导出时一个块都发不出去、overflow 与切片数同步上涨。） */
+#define PROTO_PAYLOAD_MAX 518u
+#define PROTO_FRAME_MAX   (5u + PROTO_PAYLOAD_MAX + 4u)
 
 /** @brief 打开/关闭采集卡输出（关闭时只计数不乱发） */
 void Proto_SetEnabled(int on);
+
+/**
+  * @brief 只暂停/恢复"采样帧流"（块帧、状态帧照发）
+  * @note  日志导出时必须暂停采样流，否则 2 KB 的串口环形缓冲会被持续填满，
+  *        导出等不到连续空间；但导出本身也走这套帧协议，不能整个关掉
+  *        （第一版就是整个关掉，结果导出帧全被丢弃，PC 一个字节都收不到）。
+  */
+void Proto_SetSampleStream(int on);
 
 /** @brief 把一条样本打成帧发出去 */
 void Proto_SendSample(const samp_msg_t *msg);
 
 /** @brief 发一条状态帧（文本，方便 PC 端看板子自报家门） */
 void Proto_SendStatus(const char *text);
+
+/** @brief 发一片日志块（PC 端按块号+偏移拼回去） */
+void Proto_SendBlockChunk(uint32_t block_index, uint32_t offset,
+                          const uint8_t *data, uint32_t len);
+
+/**
+  * @brief 打开/关闭"顺手写 Flash 日志"
+  * @note  打开后每一帧除了发串口，也原样写进 W25Q64 上的日志——
+  *        线上格式与落盘格式完全一致，PC 端一份解析代码两处通用。
+  */
+void Proto_SetLogging(int on);
 
 /* ---------------------------------------------- 供 tools/verify-acquire.py 读 */
 extern volatile uint32_t g_proto_frames;    /* 已发帧数 */

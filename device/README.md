@@ -31,6 +31,11 @@ device/
 │   ├── i2c.c                   通用事务（建在驱动的 write/read 之上）
 │   ├── i2c_gpio.h              软 I²C 驱动的实例配置类型 + 导出的 api/init
 │   └── i2c_gpio.c              位翻转驱动（开漏 + 上拉，DWT 忙等半周期）
+├── spi/                      spi 子系统
+│   ├── spi.h                  子系统 API：write / transceive（片选由驱动自己拉）
+│   └── spi_stm32.c            STM32F4 驱动（HAL 阻塞收发，按 PCLK1 分频）
+├── flash/                    SPI NOR Flash
+│   └── w25q.h/.c              W25Q64（8 MB）：页写、4 KB 擦除、JEDEC ID
 ├── display/                  display 子系统
 │   ├── display.h              子系统 API：display_write / display_fill
 │   ├── st7789v.h/.c           ST7789V3 驱动（8080 8 位并口，FSMC NE3）
@@ -119,6 +124,8 @@ SYS_INIT(my_step, PRE_KERNEL_1, 15);
 - `tools/verify-bus.sh`：读自检固件扫描到的 I²C 器件地址（需要板子）
 - `tools/verify-sensor.sh`：读三颗传感器经 sensor v1 接口得到的读数（需要板子，且要静止）
 - `tools/verify-lcd.sh`：读显示屏自检固件测到的 TE 脉冲数与帧时间（需要板子）
+- `tools/verify-flash.sh`：读 W25Q64 与日志层自检结果（需要板子）
+- `tools/verify-log.sh`：记录 + 从板载 Flash 导出日志并校验（需要板子）
 
 ## 当前限制
 

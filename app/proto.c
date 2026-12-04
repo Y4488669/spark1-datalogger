@@ -10,12 +10,16 @@
 #include "app/proto.h"
 
 #include "board/uart.h"
+#include "app/log_store.h"
 #include "core/crc32.h"
 
 volatile uint32_t g_proto_frames;
 volatile uint32_t g_proto_bytes;
 volatile uint32_t g_proto_overflow;
 volatile int32_t  g_proto_enabled;
+static int32_t    s_logging_enabled;
+static int32_t    s_sample_stream = 1;
+volatile uint32_t g_proto_logged;       /* 写进 Flash 日志的帧数 */
 
 void Proto_SetEnabled(int on)
 {
@@ -31,14 +35,14 @@ void Proto_SetEnabled(int on)
   */
 static void proto_send(uint8_t type, const uint8_t *payload, uint16_t len)
 {
-    static uint8_t frame[7u + 256u];
+    static uint8_t frame[5u + PROTO_PAYLOAD_MAX + 4u];
     uint32_t crc;
     uint32_t total;
 
     if (g_proto_enabled == 0) {
         return;
     }
-    if (len > 256u) {
+    if (len > PROTO_PAYLOAD_MAX) {
         g_proto_overflow++;
         return;
     }
@@ -70,13 +74,21 @@ static void proto_send(uint8_t type, const uint8_t *payload, uint16_t len)
     (void)UART_Write(frame, total);
     g_proto_frames++;
     g_proto_bytes += total;
+
+    /* 同一份字节也写进 Flash 日志：串口与落盘格式一致，
+     * PC 端用同一个解析器就能读两处数据 */
+    if (s_logging_enabled != 0) {
+        if (Log_Append(frame, total) == 0) {
+            g_proto_logged++;
+        }
+    }
 }
 
 void Proto_SendSample(const samp_msg_t *msg)
 {
     uint8_t p[PROTO_SAMPLE_LEN];
 
-    if (msg == NULL) {
+    if ((msg == NULL) || (s_sample_stream == 0)) {
         return;
     }
 
@@ -108,4 +120,36 @@ void Proto_SendStatus(const char *text)
         return;
     }
     proto_send(PROTO_TYPE_STATUS, (const uint8_t *)text, (uint16_t)strlen(text));
+}
+
+void Proto_SetLogging(int on)
+{
+    s_logging_enabled = (on != 0) ? 1 : 0;
+}
+
+void Proto_SetSampleStream(int on)
+{
+    s_sample_stream = (on != 0) ? 1 : 0;
+}
+
+void Proto_SendBlockChunk(uint32_t block_index, uint32_t offset,
+                          const uint8_t *data, uint32_t len)
+{
+    /* 静态缓冲，不放栈上：这个函数由输出任务调用，而那个任务的栈只有 1 KB，
+     * 518 字节的局部数组会直接把栈压穿（实测表现为串口状态机彻底错乱）。 */
+    static uint8_t p[6 + 512];
+
+    if ((data == NULL) || (len > 512u)) {
+        return;
+    }
+    p[0] = (uint8_t)(block_index);
+    p[1] = (uint8_t)(block_index >> 8);
+    p[2] = (uint8_t)(offset);
+    p[3] = (uint8_t)(offset >> 8);
+    p[4] = (uint8_t)(len);
+    p[5] = (uint8_t)(len >> 8);
+    for (uint32_t i = 0; i < len; i++) {
+        p[6u + i] = data[i];
+    }
+    proto_send(PROTO_TYPE_BLOCK, p, (uint16_t)(6u + len));
 }

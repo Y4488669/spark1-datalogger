@@ -26,6 +26,7 @@
 
 #include "app/app_cfg.h"
 #include "app/fft.h"
+#include "app/log_store.h"
 #include "app/proto.h"
 #include "app/fastmath.h"
 
@@ -133,6 +134,7 @@ static OS_STK s_stk_fast[SAMPLE_TASK_STK_SIZE];
 static OS_STK s_stk_med[SAMPLE_TASK_STK_SIZE];
 static OS_STK s_stk_slow[SAMPLE_TASK_STK_SIZE];
 static OS_STK s_stk_out[SAMPLE_OUT_TASK_STK_SIZE];
+static OS_STK s_stk_log[LOG_TASK_STK_SIZE];
 
 static samp_msg_t s_qbuf[SAMPLE_QUEUE_DEPTH];
 
@@ -432,6 +434,21 @@ static void Task_SampleSlow(void *pdata)
 }
 
 /**
+  * @brief 日志落盘任务（最低优先级）
+  * @note  只做一件事：把日志环缓冲搬进 4 KB 块，攒满就写 Flash。
+  *        写一块要约 86 ms（擦除 54 ms + 16 次页写），放在这里就不会挡住采样与输出。
+  */
+static void Task_Log(void *pdata)
+{
+    (void)pdata;
+
+    for (;;) {
+        Log_Service();
+        OSTimeDly(20u);                 /* 20 ms 一次：环 8 KB 够 1.1 秒的采样量 */
+    }
+}
+
+/**
   * @brief 样本输出任务：把队列抽干并按 2 Hz 打印一行汇总
   * @note  它必须在每次醒来时把队列里的样本全部取走，否则 200 Hz 的生产者
   *        会在 160 ms 后把 32 深的队列灌满。
@@ -480,6 +497,16 @@ static void Task_SampleOut(void *pdata)
 
             if (msg->src == SAMP_SRC_ICM) {
                 printed_fast++;
+            }
+        }
+
+        /* 串口命令：PC 发 'D' 就把板载 Flash 里的日志导出去（tools/log_dump.py）。
+         * 放在这个最低优先级的任务里，导出期间只会拖慢它自己。 */
+        {
+            uint8_t cmd = 0u;
+
+            if ((UART_ReadByte(&cmd) != 0) && ((cmd == (uint8_t)'D') || (cmd == (uint8_t)'d'))) {
+                (void)Log_Dump(0u);
             }
         }
 
@@ -576,6 +603,10 @@ int Sampler_Init(void)
     }
     if (OSTaskCreate(Task_SampleOut, (void *)0, &s_stk_out[SAMPLE_OUT_TASK_STK_SIZE - 1],
                      SAMPLE_OUT_TASK_PRIO) != OS_ERR_NONE) {
+        return -1;
+    }
+    if (OSTaskCreate(Task_Log, (void *)0, &s_stk_log[LOG_TASK_STK_SIZE - 1],
+                     LOG_TASK_PRIO) != OS_ERR_NONE) {
         return -1;
     }
     return 0;

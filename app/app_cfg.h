@@ -32,6 +32,10 @@
 
 #define SAMPLE_OUT_TASK_PRIO    8
 
+/* 日志落盘任务：所有任务里最低。它会在写块时阻塞约 86 ms（擦除 54 ms + 页写），
+ * 必须排在采样与输出之后，否则又会把队列拖满。 */
+#define LOG_TASK_PRIO           9
+
 /* 互斥量的 PIP（Priority Inheritance Priority）。
  *
  * ！！！！ uC/OS-II 的硬性规则 ！！！！
@@ -55,7 +59,10 @@
 /* 采样任务的栈要放得下 sensor_value 数组与 Log_Printf 的 128 字节行缓冲，
  * 但采样路径里不打印，所以比输出任务小 */
 #define SAMPLE_TASK_STK_SIZE    192
-#define SAMPLE_OUT_TASK_STK_SIZE 256
+/* 输出任务要调 Log_Printf（128 字节行缓冲）与块导出（512 字节切片），
+ * 栈给小了会压穿——实测过一次，表现为串口状态机错乱、导出收不到字节。 */
+#define SAMPLE_OUT_TASK_STK_SIZE 384
+#define LOG_TASK_STK_SIZE       256
 
 /******************* 采样周期（微秒）*******************/
 /* 与 Zephyr 侧一致：ICM 200 Hz、AP3216C 10 Hz、AHT21 1 Hz */

@@ -216,6 +216,17 @@ code_lines() { grep -vE '^\s*(\*|/\*|//)' "$1" 2>/dev/null; }
 # 只看代码，连行尾注释一起剥掉（找"标识符有没有被真的用上"时用它）
 code_only() { sed -e 's:/\*.*\*/::' -e 's://.*::' "$1" 2>/dev/null; }
 
+# 掉电安全的关键：块头必须在数据之后写（块头是这条记录的"提交点"）
+hdr_after_data() {
+    python3 - <<'PY2'
+src = open('app/log_store.c', encoding='utf-8').read()
+body = src[src.index('static int log_flush_block'):]
+i_data = body.find('w25q_page_program')
+i_hdr = body.find('hdr.magic = LOG_MAGIC')
+print('yes' if 0 <= i_data < i_hdr else 'no')
+PY2
+}
+
 # 计数比较：ge <实际> <下限> → yes/no
 ge() { [ "${1:-0}" -ge "$2" ] && echo yes || echo no; }
 
@@ -305,8 +316,11 @@ chk "init_entry 大小 = 4 字节" "$(( 0x${esize:-0} ))" "4"
 
 echo
 echo "--- DL-01 串口与日志 ---"
-chk "DL-01.2 发送走中断 (HAL_UART_Transmit_IT)" \
-    "$(code_lines board/uart.c | grep -c 'HAL_UART_Transmit_IT' || true)" "1"
+# 发送走自己的 TXE 中断排空环形缓冲（原先用 HAL 逐字节接力，出过"卡在等 TC"的死锁）
+chk "DL-01.2 发送走 TXE 中断" \
+    "$(ge "$(code_lines board/uart.c | grep -c 'USART_CR1_TXEIE')" 2)" "yes"
+chk "DL-01.2 中断里直接写 DR" \
+    "$(ge "$(code_lines board/uart.c | grep -c 'USART1->DR = s_tx_ring')" 1)" "yes"
 chk "DL-01.2 有环形缓冲" "$(grep -c 'UART_TX_RING_SIZE' board/uart.c || true)" "$([ "$(grep -c UART_TX_RING_SIZE board/uart.c)" -ge 2 ] && echo "$(grep -c UART_TX_RING_SIZE board/uart.c)" || echo 0)"
 chk "DL-01.2 缓冲满时丢弃并计数" "$(grep -c 's_tx_dropped++' board/uart.c || true)" "1"
 chk "DL-01.3 自带格式化（不依赖 printf）" \
@@ -516,6 +530,31 @@ chk "DL-12.x 主固件不打开采集卡" \
     "$(code_lines app/main.c | grep -c 'Proto_SetEnabled' || true)" "0"
 chk "DL-12.x datalogger 打开采集卡" \
     "$(code_lines app/datalogger_main.c | grep -c 'Proto_SetEnabled(1)' || true)" "1"
+
+echo
+echo "--- DL-13 板载 Flash 日志 ---"
+SPID=device/spi/spi_stm32.c
+LOG=app/log_store.c
+chk "DL-13.1 SPI 驱动使能外设时钟" \
+    "$(ge "$(code_lines $SPID | grep -c '__HAL_RCC_SPI2_CLK_ENABLE')" 1)" "yes"
+chk "DL-13.1 W25Q64 期望 JEDEC 0xEF4017" \
+    "$(ge "$(code_lines device/flash/w25q.h | grep -c '0xEF4017')" 1)" "yes"
+chk "DL-13.2 有 4 KB 扇区擦除" \
+    "$(ge "$(code_lines device/flash/w25q.c | grep -c 'W25Q_CMD_SECTOR_ERASE')" 1)" "yes"
+chk "DL-13.3 页写不跨页（有边界检查）" \
+    "$(ge "$(code_lines device/flash/w25q.c | grep -c 'W25Q_PAGE_SIZE) + len > W25Q_PAGE_SIZE')" 1)" "yes"
+chk "DL-13.4 块头含 magic/seq/len/crc" \
+    "$(for f in magic seq len crc; do code_lines $LOG | grep -q "hdr\.$f" && echo -n y; done)" "yyyy"
+chk "DL-13.5 块头最后写（数据在前、头在后）" \
+    "$(hdr_after_data)" "yes"
+chk "DL-13.5 扫描时能容忍缺块头" \
+    "$(ge "$(code_lines $LOG | grep -c 'hdr->magic != LOG_MAGIC')" 1)" "yes"
+chk "DL-13.7 帧缓冲容得下块切片（518 字节）" \
+    "$(code_lines app/proto.h | grep -c 'PROTO_PAYLOAD_MAX 518u')" "1"
+chk "DL-13.7 导出期间只暂停采样流" \
+    "$(ge "$(code_lines $LOG | grep -c 'Proto_SetSampleStream')" 2)" "yes"
+chk "DL-13.x 块切片缓冲不用栈上大数组" \
+    "$(code_lines app/proto.c | grep -c 'static uint8_t p\[6 + 512\]')" "1"
 
 echo
 echo "--- UOS-10 硬浮点移植层（读源码与构建产物）---"

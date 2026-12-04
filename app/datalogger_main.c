@@ -20,7 +20,11 @@
 
 #include "core/init.h"
 
+#include "app/log_store.h"
 #include "app/proto.h"
+
+#include "board/devices.h"
+#include "device/flash/w25q.h"
 
 int main(void)
 {
@@ -36,6 +40,19 @@ int main(void)
     /* 采集卡默认关闭：主固件与调试都靠串口看日志，乱发帧会淹掉它们。
      * datalogger 固件打开它，PC 端用 tools/dl_acquire.py 接收。 */
     Proto_SetEnabled(1);
+
+    /* 板载 W25Q64 上的掉电安全日志：启动扫描（只读块头，约 60 ms）
+     * 找到上次写到哪，之后每帧同时落盘 */
+    {
+        static const struct log_store_cfg log_cfg = {
+            .base_addr   = 0x000000u,
+            .block_count = W25Q_SECTOR_COUNT,
+        };
+
+        if (device_is_ready(&dev_w25q) && (Log_Init(&log_cfg) == 0)) {
+            Proto_SetLogging(1);
+        }
+    }
 
     OSStart();                  /* 启动多任务调度，永不返回 */
 

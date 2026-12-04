@@ -20,6 +20,11 @@ extern "C" {
 /* 端口 */
 DEVICE_DECLARE(dev_gpiof);
 DEVICE_DECLARE(dev_gpioc);
+DEVICE_DECLARE(dev_gpiob);  /* SPI2 的片选 PB12 */
+
+/* SPI 与板载 SPI Flash */
+DEVICE_DECLARE(dev_spi2);   /* SCK=PB13 MISO=PC2 MOSI=PC3，CS=PB12 */
+DEVICE_DECLARE(dev_w25q);   /* W25Q64，8 MB */
 
 /* 软 I²C 总线 */
 DEVICE_DECLARE(dev_gpioe);

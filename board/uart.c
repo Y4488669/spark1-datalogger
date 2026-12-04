@@ -29,35 +29,32 @@ static UART_HandleTypeDef s_huart1;
 /* 环形缓冲：head 由生产者（任务/中断上下文）推进，tail 由发送中断推进。
  * 单生产者单消费者，8 位索引自然回绕，不需要加锁。 */
 static volatile uint8_t  s_tx_ring[UART_TX_RING_SIZE];
-/* 单字节发送的落地缓冲：HAL_UART_Transmit_IT() 只保存指针，中断里才去读，
- * 所以不能用栈上的局部变量——那样中断读到的是栈垃圾（表现为串口全是乱码）。 */
-static uint8_t           s_tx_byte;
-static volatile uint8_t  s_tx_busy;     /* 1 = 有一字节正在中断发送中 */
 static volatile uint32_t s_tx_head;
 static volatile uint32_t s_tx_tail;
 static volatile uint32_t s_tx_dropped;
 
+/* 接收：中断里进一个小 FIFO，UART_ReadByte() 取走。
+ * 只用于短命令（例如 'D' 触发日志导出）。做成 FIFO 是因为命令可能
+ * 在日志导出的几十秒里到达，单槽会被后一个字节覆盖掉。 */
+#define UART_RX_FIFO_SIZE 8u
+static volatile uint8_t  s_rx_fifo[UART_RX_FIFO_SIZE];
+static volatile uint8_t  s_rx_head;
+static volatile uint8_t  s_rx_tail;
+static volatile uint32_t s_rx_dropped;
+
 /* ---------------------------------------------------------------- 内部函数 */
 
 /**
-  * @brief 启动下一字节的中断发送
-  * @note  只有"当前没有发送在进行"时才取字节并启动，否则 HAL 会回 HAL_BUSY，
-  *        而那时我们已经把字节从环形缓冲里取走了——那一个字节就丢了。
-  *        所以 s_tx_busy 必须先判断再取数据，发送完成回调里清标志并再启动。
+  * @brief 启动发送：队列非空就打开 TXE 中断，由中断把队列排空
+  * @note  早先用 HAL_UART_Transmit_IT() 一次一字节接力，出过"卡在等 TC"的故障：
+  *        s_tx_busy 保持 1、TXEIE 已清、TCIE 还开着却迟迟不进中断，于是环形缓冲
+  *        被填满、所有帧被丢弃，而且表现为**偶发**。这类状态机不值得继续调试，
+  *        改成在 TXE 中断里直接写 DR、队列空就关中断（见 USART1_IRQHandler）。
   */
-static void uart_kick_tx(void)
+static inline void uart_kick_tx(void)
 {
-    if (s_tx_busy != 0u) {
-        return;
-    }
-    if (s_tx_head == s_tx_tail) {
-        return;                             /* 没有待发数据 */
-    }
-
-    s_tx_byte = s_tx_ring[s_tx_tail];
-    if (HAL_UART_Transmit_IT(&s_huart1, &s_tx_byte, 1u) == HAL_OK) {
-        s_tx_busy = 1u;
-        s_tx_tail = (s_tx_tail + 1u) % UART_TX_RING_SIZE;
+    if (s_tx_head != s_tx_tail) {
+        USART1->CR1 |= USART_CR1_TXEIE;
     }
 }
 
@@ -134,6 +131,16 @@ size_t UART_Write(const uint8_t *data, size_t len)
         sent++;
     }
     return sent;
+}
+
+int UART_ReadByte(uint8_t *out)
+{
+    if ((out == NULL) || (s_rx_head == s_rx_tail)) {
+        return 0;
+    }
+    *out = s_rx_fifo[s_rx_tail];
+    s_rx_tail = (uint8_t)((s_rx_tail + 1u) % UART_RX_FIFO_SIZE);
+    return 1;
 }
 
 uint32_t UART_TxFree(void)
@@ -263,34 +270,51 @@ int UART_Init(void)
         return -1;
     }
 
+    /* 接收中断也要开：PC 靠发单字节命令触发日志导出 */
+    __HAL_UART_ENABLE_IT(&s_huart1, UART_IT_RXNE);
+
     /* 优先级设为最低，串口中断不能打断节拍与调度相关的中断 */
     HAL_NVIC_SetPriority(USART1_IRQn, 15u, 0u);
     HAL_NVIC_EnableIRQ(USART1_IRQn);
     return 0;
 }
 
-/** @brief USART1 中断：发送完成就继续发下一个字节 */
+/**
+  * @brief USART1 中断：直接把环形缓冲里的字节往 DR 里送
+  * @note  不走 HAL 的逐字节状态机，避免"等 TC"卡死。队列空就关 TXEIE，
+  *        下次入队时由 uart_kick_tx() 再打开。
+  */
 void USART1_IRQHandler(void)
 {
-    HAL_UART_IRQHandler(&s_huart1);
-}
+    const uint32_t sr = USART1->SR;
 
-/** @brief HAL 发送完成回调：从环形缓冲取下一个字节 */
-void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
-{
-    if (huart->Instance != USART1) {
-        return;
+    /* 接收：读 DR 清 RXNE，字节留给 UART_ReadByte() 取 */
+    if ((sr & USART_SR_RXNE) != 0u) {
+        const uint8_t byte = (uint8_t)(USART1->DR & 0xFFu);
+        const uint8_t next = (uint8_t)((s_rx_head + 1u) % UART_RX_FIFO_SIZE);
+
+        if (next != s_rx_tail) {
+            s_rx_fifo[s_rx_head] = byte;
+            s_rx_head = next;
+        } else {
+            s_rx_dropped++;
+        }
     }
-    s_tx_busy = 0u;
-    uart_kick_tx();
-}
 
-/** @brief 出错时重新启动发送，避免环形缓冲被永久堵住 */
-void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
-{
-    if (huart->Instance == USART1) {
-        s_tx_busy = 0u;                     /* 出错后重新排队，避免环形缓冲被永久堵住 */
-        uart_kick_tx();
+    /* 错误标志：读 SR 再读 DR 清零，避免反复进中断 */
+    if ((sr & (USART_SR_ORE | USART_SR_FE | USART_SR_NE | USART_SR_PE)) != 0u) {
+        (void)USART1->DR;
+        (void)USART1->SR;
+    }
+
+    if (((USART1->CR1 & USART_CR1_TXEIE) != 0u) && ((sr & USART_SR_TXE) != 0u)) {
+        if (s_tx_tail != s_tx_head) {
+            USART1->DR = s_tx_ring[s_tx_tail];
+            s_tx_tail = (s_tx_tail + 1u) % UART_TX_RING_SIZE;
+        }
+        if (s_tx_tail == s_tx_head) {
+            USART1->CR1 &= ~USART_CR1_TXEIE;
+        }
     }
 }
 

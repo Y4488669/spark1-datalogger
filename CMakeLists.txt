@@ -66,6 +66,7 @@ set(APP_SOURCES
     app/fft.c                           # 1024 点 FFT（采样任务往里喂样本）
     app/fastmath.c                      # 自带 sinf/cosf/sqrtf，不依赖 libm
     app/proto.c                         # 采集卡帧协议（USART1 → PC）
+    app/log_store.c                     # W25Q64 上的掉电安全追加日志
 )
 
 # 所有固件共用：中断向量处理、板级启动（Board_Init + SYS_INIT 注册）、时钟、按键
@@ -104,6 +105,8 @@ set(DEVICE_SOURCES
     device/sensor/aht21.c               # AHT21 温湿度驱动
     device/display/st7789v.c            # ST7789V3 显示屏驱动
     device/display/gfx.c                # 条带画布 + 5×7 字体
+    device/spi/spi_stm32.c              # spi 子系统的 STM32F4 驱动
+    device/flash/w25q.c                 # W25Q64（8 MB SPI NOR）驱动
 )
 
 # 板级：实例表（相当于 Zephyr 的 devicetree），与 device/ 的驱动分开
@@ -148,6 +151,7 @@ set(DRIVER_SOURCES
     vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_uart.c
     vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_sram.c    # FSMC：LCD 的 8080 并口
     vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_ll_fsmc.c
+    vendor/stm32/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_spi.c
 )
 
 # ------------------------------------------------------------------ 可执行文件
@@ -200,6 +204,7 @@ add_executable(spark1_datalogger
     app/sampler.c
     app/ui.c
     app/proto.c
+    app/log_store.c
     app/fft.c                           # 频谱页与采样任务都要用
     app/fastmath.c
     ${COMMON_SOURCES}
@@ -298,6 +303,36 @@ add_custom_command(TARGET fpu_context POST_BUILD
     COMMAND ${CMAKE_SIZE} $<TARGET_FILE:fpu_context>
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
     COMMENT "生成 fpu_context.hex / .bin")
+
+# ------------------------------------------------------------------ SPI Flash 自检固件
+# W25Q64：JEDEC ID、4 KB 扇区擦除、页写读回比对。会擦最后 4 个扇区。
+#   cmake --build build/Debug --target flash_test
+add_executable(flash_test
+    samples/flash_test/flash_test.c
+    app/log_store.c                     # 日志层（自检要测它）
+    ${COMMON_SOURCES}
+    ${CORE_SOURCES}
+    ${DEVICE_SOURCES}
+    ${BOARD_SOURCES}
+    ${DRIVER_SOURCES}
+)
+target_include_directories(flash_test PRIVATE ${INCLUDE_DIRS})
+target_compile_definitions(flash_test PRIVATE ${MCU_DEFINES})
+target_compile_options(flash_test PRIVATE -Wall -Wextra -Wno-unused-parameter
+                       -ffunction-sections -fdata-sections -fno-common)
+target_link_options(flash_test PRIVATE
+    -T${CMAKE_SOURCE_DIR}/STM32F407ZGTx_FLASH.ld
+    -Wl,--gc-sections -Wl,-Map=$<TARGET_FILE_DIR:flash_test>/flash_test.map
+    -Wl,--print-memory-usage
+)
+set_target_properties(flash_test PROPERTIES OUTPUT_NAME "flash_test" SUFFIX ".elf"
+                      LINK_DEPENDS ${LINKER_SCRIPT})
+add_custom_command(TARGET flash_test POST_BUILD
+    COMMAND ${CMAKE_OBJCOPY} -O ihex $<TARGET_FILE:flash_test> flash_test.hex
+    COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:flash_test> flash_test.bin
+    COMMAND ${CMAKE_SIZE} $<TARGET_FILE:flash_test>
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+    COMMENT "生成 flash_test.hex / .bin")
 
 # ------------------------------------------------------------------ 配置存储自检固件
 # 追加写、CRC 校验、坏记录回退、写满擦除。会擦写 Flash 最后一个扇区。

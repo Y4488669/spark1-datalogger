@@ -42,6 +42,14 @@ size_t UART_Write(const uint8_t *data, size_t len);
 uint32_t UART_TxFree(void);
 
 /**
+  * @brief 非阻塞读一个字节
+  * @return 1 = 读到了（写到 *out）；0 = 没有数据
+  * @note  串口只用来收单字节命令（例如 'D' 触发日志导出），
+  *        所以不做环形缓冲，直接取 RXNE。
+  */
+int UART_ReadByte(uint8_t *out);
+
+/**
   * @brief 格式化输出（不调用 printf，避免 malloc 与阻塞）
   * @return 入队的字节数；发生截断时返回实际写入量
   * @note  支持 %d %u %x %s %c %ld %lu %lx %% 与宽度/零填充（如 %08lx）

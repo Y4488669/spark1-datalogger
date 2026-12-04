@@ -80,7 +80,10 @@
       "tools/verify-cfg.sh",
       "tools/verify-fft.sh",
       "tools/verify-acquire.py",
-      "tools/dl_acquire.py"
+      "tools/dl_acquire.py",
+      "tools/verify-flash.sh",
+      "tools/verify-log.sh",
+      "tools/log_dump.py"
     ]
   },
   "verification": {

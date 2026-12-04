@@ -25,6 +25,8 @@
 #include "device/sensor/ap3216c.h"   /* AP3216C 光照/接近 */
 #include "device/sensor/aht21.h"     /* AHT21 温湿度 */
 #include "device/display/st7789v.h"  /* LCD 驱动 */
+#include "device/spi/spi_stm32.h"    /* SPI 驱动 */
+#include "device/flash/w25q.h"       /* W25Q64 */
 #include "board/lcd.h"               /* LCD 命令/数据窗基址 */
 #include "device/led/led_gpio.h"     /* struct led_gpio_config   + 驱动的 api/init */
 #include "device/i2c/i2c_gpio.h"     /* struct i2c_gpio_config   + 驱动的 api/init */
@@ -49,7 +51,16 @@ DEVICE_DEFINE(dev_gpiof, "GPIOF", gpio_stm32_init, NULL, &gpiof_config,
 DEVICE_DEFINE(dev_gpioc, "GPIOC", gpio_stm32_init, NULL, &gpioc_config,
               PRE_KERNEL_1, 20, &gpio_stm32_api);
 
-/* 软 I²C 用的两个端口：I²C2 在 PF0/PF1，AHT21 专用的 I²C3 在 PE0/PE1 */
+/* SPI2 的片选 PB12 走 gpio 子系统，所以 B 口也要注册一个设备 */
+static const struct gpio_stm32_config gpiob_config = {
+    .port    = GPIOB,
+    .clk_bit = RCC_AHB1ENR_GPIOBEN,
+};
+
+DEVICE_DEFINE(dev_gpiob, "GPIOB", gpio_stm32_init, NULL, &gpiob_config,
+              PRE_KERNEL_1, 20, &gpio_stm32_api);
+
+/* 软 I²C 用的两个端口：I2C2 在 PF0/PF1，AHT21 专用的 I2C3 在 PE0/PE1 */
 static const struct gpio_stm32_config gpioe_config = {
     .port    = GPIOE,
     .clk_bit = RCC_AHB1ENR_GPIOEEN,
@@ -174,3 +185,59 @@ static struct st7789v_data st7789v_data;
 
 DEVICE_DEFINE(dev_lcd, "LCD", st7789v_init, &st7789v_data, &st7789v_config,
               PRE_KERNEL_2, 40, &st7789v_api);
+
+/* ---------------------------------------------------------------- SPI 与 SPI Flash */
+/* SPI2：SCK=PB13、MISO=PC2、MOSI=PC3（全部 AF5），CS=PB12 用普通 GPIO。
+ * 引脚配置放在这里，因为"哪个脚是片选"属于板级知识；驱动只管拉那个脚。 */
+static int board_spi2_pins_init(void)
+{
+    GPIO_InitTypeDef gpio = { 0 };
+
+    __HAL_RCC_GPIOB_CLK_ENABLE();
+    __HAL_RCC_GPIOC_CLK_ENABLE();
+
+    /* SCK / MISO / MOSI：AF5，高速 */
+    gpio.Mode      = GPIO_MODE_AF_PP;
+    gpio.Pull      = GPIO_NOPULL;
+    gpio.Speed     = GPIO_SPEED_FREQ_VERY_HIGH;
+    gpio.Alternate = GPIO_AF5_SPI2;
+
+    gpio.Pin = GPIO_PIN_13;                 /* PB13 SCK */
+    HAL_GPIO_Init(GPIOB, &gpio);
+    gpio.Pin = GPIO_PIN_2 | GPIO_PIN_3;     /* PC2 MISO / PC3 MOSI */
+    HAL_GPIO_Init(GPIOC, &gpio);
+
+    /* CS：PB12 普通推挽输出，上电先拉高 */
+    gpio.Mode      = GPIO_MODE_OUTPUT_PP;
+    gpio.Speed     = GPIO_SPEED_FREQ_HIGH;
+    gpio.Alternate = 0;
+    gpio.Pin       = GPIO_PIN_12;
+    HAL_GPIO_Init(GPIOB, &gpio);
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_12, GPIO_PIN_SET);
+    return 0;
+}
+
+SYS_INIT(board_spi2_pins_init, PRE_KERNEL_1, 22);
+
+static const struct spi_stm32_config spi2_config = {
+    .base = {
+        .clock_hz = 10000000u,              /* 10 MHz：一页 256 B 约 200 µs */
+    },
+    .instance = SPI2,
+    .clk_bit  = RCC_APB1ENR_SPI2EN,
+};
+
+DEVICE_DEFINE(dev_spi2, "SPI2", spi_stm32_init, NULL, &spi2_config,
+              PRE_KERNEL_2, 10, &spi_stm32_api);
+
+static const struct w25q_config w25q_config = {
+    .spi      = &dev_spi2,
+    .cs_gpio  = &dev_gpiob,
+    .cs_pin   = (1u << 12),
+    .jedec_id = W25Q_JEDEC_W25Q64,
+};
+
+static struct w25q_data w25q_data;
+
+DEVICE_DEFINE(dev_w25q, "W25Q64", w25q_init, &w25q_data, &w25q_config,
+              PRE_KERNEL_2, 20, NULL);

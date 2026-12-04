@@ -29,6 +29,7 @@ cmake --build --preset Debug
 | `lcd_test` | 显示屏自检：填色、条带画布、TE 计数、帧时间 | 是（能看见屏更好） |
 | `spark1_datalogger` | datalogger 应用：三传感器采样 + 三页界面 + 四键 | 是 |
 | `cfg_test` | 配置持久化自检：追加写、CRC、坏记录回退、写满擦除（**会清掉最后 128 KB**） | 是 |
+| `flash_test` | W25Q64 自检：JEDEC ID、扇区擦除、页写读回、日志层撕裂块续写 | 是 |
 | `bringup_led` | 纯 HAL 点灯的对照固件，不含 uC/OS-II | 是 |
 
 构建单个目标：`cmake --build build/Debug --target <目标名>`。
@@ -60,6 +61,7 @@ STM32_Programmer_CLI -c port=SWD -w build/Debug/fpu_context.hex -v -rst
 STM32_Programmer_CLI -c port=SWD -w build/Debug/sensor_read.hex -v -rst
 STM32_Programmer_CLI -c port=SWD -w build/Debug/lcd_test.hex -v -rst
 STM32_Programmer_CLI -c port=SWD -w build/Debug/cfg_test.hex -v -rst
+STM32_Programmer_CLI -c port=SWD -w build/Debug/flash_test.hex -v -rst
 ```
 
 也可以直接用命令行工具：
@@ -96,6 +98,8 @@ STM32_Programmer_CLI -c port=SWD -w build/Debug/spark1_ucos_ii_led.hex -v -rst
 | `spark1_datalogger.elf` | `./tools/verify-fft.sh` | FFT 峰值 bin/幅度、计算耗时、实时频谱 |
 | `spark1_datalogger.elf` | `./tools/verify-acquire.py` | 采集卡端到端（帧率、CRC、断号、时间戳）|
 | `cfg_test.elf` | `./tools/verify-cfg.sh` | 配置存储四项（含坏记录回退与写满擦除） |
+| `flash_test.elf` | `./tools/verify-flash.sh` | W25Q64 与日志层（含撕裂块续写） |
+| `spark1_datalogger.elf` | `./tools/verify-log.sh` | 板载日志记录 + 串口导出端到端 |
 
 ⚠️ 脚本用 ELF 里的符号地址去读 RAM，**必须和板上实际烧的固件一致**。用主固件的符号去读
 自检固件的内存会得到一堆看似失败的读数（`OSRunning=0`、设备未初始化等），这是读错位、
@@ -103,6 +107,16 @@ STM32_Programmer_CLI -c port=SWD -w build/Debug/spark1_ucos_ii_led.hex -v -rst
 
 `tools/verify.sh` 需要真板；不依赖板子的部分在 `python3 scripts/wiki/wiki.py verify --root .`
 里跑（文档检查、构建、静态检查）。
+
+板载日志导出（datalogger 固件；PC 发 `'D'` 触发，板子把 Flash 里的块按 512 B 切片发出来）：
+
+```bash
+python3 tools/log_dump.py --seconds 45     # 导出到 /tmp/spark1_log.bin 并校验
+./tools/verify-log.sh                      # 记录 + 导出端到端验证
+```
+
+导出期间采样流会暂停（否则 2 KB 串口缓冲被填满，导出等不到空间），
+8 MB 全量导出按 115200 约 12 分钟。
 
 采集卡接收（datalogger 固件会把样本打成帧发到这个串口）：
 
