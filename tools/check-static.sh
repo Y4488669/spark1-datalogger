@@ -454,12 +454,16 @@ chk "DL-09.1 四个按键事件都处理了" \
     "$(for f in KEY_EVENT_KEY0 KEY_EVENT_KEY1 KEY_EVENT_KEY2 KEY_EVENT_UP; do code_lines $UI | grep -q "$f" && echo -n y; done)" "yyyy"
 chk "DL-09.5 界面状态只有一个 32 位字" \
     "$(code_lines $UI | grep -c 'static volatile uint32_t s_ui_state' || true)" "1"
-chk "DL-09.6 背光只由长按触发" \
-    "$(ge "$(code_lines app/ui.c | grep -c 'UI_BACKLIGHT_HOLD_MS')" 2)" "yes"
+chk "DL-09.6 UP 加快 / DOWN 变慢" \
+    "$(for f in 'rate = (rate + 1u) % UI_RATE_COUNT' 'rate = (rate == 0u) ? (UI_RATE_COUNT - 1u) : (rate - 1u)'; do code_lines app/ui.c | grep -qF "$f" && echo -n y; done)" "yy"
 chk "DL-09.7 三档刷新率是 15/10/2 Hz" \
     "$(code_lines app/ui.c | grep -c 's_rate_hz\[\] = { 15u, 10u, 2u }' || true)" "1"
 chk "DL-09.6 有操作提示行" \
-    "$(code_lines app/ui.c | grep -cE 'U:hold BL|UP hold:BL' || true)" "1"
+    "$(code_lines app/ui.c | grep -c 'L/R:page  UP/DOWN:rate' || true)" "1"
+chk "DL-09.6 背光常亮（按键不再切背光）" \
+    "$(ge "$(code_lines app/ui.c | grep -c 'Lcd_Backlight(1)')" 2)" "yes"
+chk "DL-09.6 没有按键切背光的路径" \
+    "$(code_lines app/ui.c | grep -c 'UI_BACKLIGHT_HOLD_MS' || true)" "0"
 chk "DL-09.5 界面里没有互斥量" \
     "$(code_lines $UI | grep -cE 'OSMutex(Pend|Post|Create)' || true)" "0"
 chk "DL-09.x 界面里没有 printf/snprintf" \
@@ -490,7 +494,7 @@ chk "DL-10.5 保存用游标缓存（不每次扫全扇区）" \
 chk "DL-10.6 标题栏显示刷新率" \
     "$(ge "$(code_lines app/ui.c | grep -c "hz\[n++\] = 'H'")" 1)" "yes"
 chk "DL-10.6 页号不持久化（保存时写 0）" \
-    "$(ge "$(code_lines app/ui.c | grep -c 'cfg.page      = 0u')" 1)" "yes"
+    "$(ge "$(code_lines app/ui.c | grep -cE 'cfg\.page += 0u')" 1)" "yes"
 chk "DL-10.4 界面设置走 Cfg_Save/Cfg_Load" \
     "$(for f in Cfg_Save Cfg_Load; do code_lines app/ui.c | grep -q "$f" && echo -n y; done)" "yy"
 

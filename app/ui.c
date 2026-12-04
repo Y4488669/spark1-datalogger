@@ -49,9 +49,6 @@
 
 static volatile uint32_t s_ui_state;
 
-/** UP 要按住这么久才切背光（毫秒） */
-#define UI_BACKLIGHT_HOLD_MS  1000u
-
 /* 最新的幅度谱：由界面任务按 1 Hz 更新，频谱页只管画。
  * 这样切到频谱页立刻有内容，不用等 5 秒攒样本。 */
 static float s_fft_mag[FFT_BINS];
@@ -65,7 +62,6 @@ volatile uint32_t g_ui_draw_us;
 volatile uint32_t g_ui_flush_us;
 volatile uint32_t g_ui_clear_us;
 volatile uint32_t g_ui_key_events;
-volatile int32_t  g_ui_backlight = 1;
 volatile int32_t  g_ui_err;
 volatile int32_t  g_ui_selftest_ok;
 volatile uint32_t g_ui_selftest_steps;
@@ -84,9 +80,11 @@ static OS_STK s_stk_ui[SAMPLE_TASK_STK_SIZE];       /* 与采样任务同尺寸�
 static OS_STK s_stk_key[SAMPLE_TASK_STK_SIZE];
 
 /* 刷新率档位 */
-/* 三档刷新率。最高档取 15 Hz 而不是 30 Hz：一页实际要 35 ms（推屏 13.4 ms + 图元 +
- * 被 I²C 采样抢占），上限约 28 Hz，设 30 Hz 只会让界面任务占满一个核、把按键挤慢。 */
+/* 三档刷新率，档位 0 最快、2 最慢。最高档取 15 Hz 而不是 30 Hz：
+ * 一页实际要 35 ms（推屏 13.4 ms + 图元 + 被 I²C 采样抢占），上限约 28 Hz，
+ * 设 30 Hz 只会让界面任务占满一个核、把按键挤慢。 */
 static const uint32_t s_rate_hz[] = { 15u, 10u, 2u };
+#define UI_RATE_COUNT (sizeof(s_rate_hz) / sizeof(s_rate_hz[0]))
 
 /* ------------------------------------------------------------------ 小工具 */
 
@@ -406,7 +404,7 @@ static int ui_draw_page(uint32_t page)
         }
         /* 底部常驻操作提示：按键功能得让人看得见。
          * 不然"按一下屏就黑"只会被当成死机——这一点是实测踩出来的。 */
-        text_if_visible(60, GFX_H - 10, "L/R:pg  D:rate  U:hold BL",
+        text_if_visible(60, GFX_H - 10, "L/R:page  UP/DOWN:rate",
                         GFX_TEXT_SCALE_SMALL, GFX_COLOR_DIM);
 
         switch (page) {
@@ -430,16 +428,6 @@ static int ui_draw_page(uint32_t page)
     return 0;
 }
 
-/** @brief 切换背光（长按 UP 触发） */
-static void ui_toggle_backlight(void)
-{
-    const uint32_t st = s_ui_state ^ UI_BACKLIGHT_BIT;
-
-    s_ui_state = st | UI_DIRTY_BIT;
-    g_ui_backlight = ((st & UI_BACKLIGHT_BIT) != 0u) ? 1 : 0;
-    Lcd_Backlight(g_ui_backlight);
-}
-
 /* ------------------------------------------------------------------ 配置持久化 */
 
 /*
@@ -452,14 +440,13 @@ static void ui_toggle_backlight(void)
 #define UI_CFG_MAGIC    0x314C4453u     /* "SDL1" */
 /* 版本 2：刷新率档位改成 15/10/2 Hz，且页号不再持久化。
  * 旧记录被忽略，上电回到默认（页 0、10 Hz、背光开）。 */
-#define UI_CFG_VERSION  2u
+#define UI_CFG_VERSION  3u
 
 typedef struct {
     uint32_t magic;
     uint32_t version;
     uint32_t page;
     uint32_t rate;
-    uint32_t backlight;
 } ui_cfg_t;
 
 /** @brief 把当前状态写进 Flash */
@@ -468,11 +455,10 @@ static void ui_settings_save(void)
     ui_cfg_t cfg;
     const uint32_t st = s_ui_state;
 
-    cfg.magic     = UI_CFG_MAGIC;
-    cfg.version   = UI_CFG_VERSION;
-    cfg.page      = 0u;                 /* 页号不持久化，见 ui_settings_load() */
-    cfg.rate      = (st >> UI_RATE_SHIFT) & UI_RATE_MASK;
-    cfg.backlight = ((st & UI_BACKLIGHT_BIT) != 0u) ? 1u : 0u;
+    cfg.magic   = UI_CFG_MAGIC;
+    cfg.version = UI_CFG_VERSION;
+    cfg.page    = 0u;                   /* 页号不持久化，见 ui_settings_load() */
+    cfg.rate    = (st >> UI_RATE_SHIFT) & UI_RATE_MASK;
 
     g_ui_cfg_status = Cfg_Save(&cfg, sizeof(cfg));
     g_ui_cfg_saves++;
@@ -504,12 +490,13 @@ static int ui_settings_load(void)
     g_ui_cfg_page = cfg.page;
     g_ui_cfg_rate = (int32_t)cfg.rate;
 
+    /* 背光固定常亮：4 个键里没有富余给背光，而屏是唯一输出，
+     * 灭了只会让人以为死机。要省电再另设组合键。 */
     s_ui_state = (UI_PAGE_MASK & 0u) |
                  ((cfg.rate & UI_RATE_MASK) << UI_RATE_SHIFT) |
-                 ((cfg.backlight != 0u) ? UI_BACKLIGHT_BIT : 0u) |
+                 UI_BACKLIGHT_BIT |
                  UI_DIRTY_BIT;
-    g_ui_backlight = (cfg.backlight != 0u) ? 1 : 0;
-    Lcd_Backlight(g_ui_backlight);
+    Lcd_Backlight(1);
     return 1;
 }
 
@@ -571,15 +558,14 @@ static void ui_apply_event(key_event_t ev)
     case KEY_EVENT_KEY2:                                /* RIGHT：下一页 */
         page = (page + 1u) % UI_PAGE_COUNT;
         break;
-    case KEY_EVENT_KEY1:                                /* DOWN：换刷新率 */
-        rate = (rate + 1u) % 3u;
+    case KEY_EVENT_KEY1:                                /* DOWN：刷新率变慢一档 */
+        rate = (rate + 1u) % UI_RATE_COUNT;
         g_ui_rate_changes++;
         break;
-    case KEY_EVENT_UP:
-        /* UP 短按不动作：背光要长按 1 秒（见 Task_Key）。
-         * 原来短按就切背光，误触一下整块屏就黑了，屏是唯一输出，
-         * 灭了以后用户什么都看不到，看起来像死机。 */
-        return;
+    case KEY_EVENT_UP:                                  /* UP：刷新率变快一档 */
+        rate = (rate == 0u) ? (UI_RATE_COUNT - 1u) : (rate - 1u);
+        g_ui_rate_changes++;
+        break;
     default:
         return;
     }
@@ -605,25 +591,6 @@ static void Task_Key(void *pdata)
             g_ui_key_log[g_ui_key_log_idx % 16u] =
                 ((uint32_t)ev << 8) | (uint32_t)g_ui_key_raw_last;
             g_ui_key_log_idx++;
-
-            /* UP 是长按动作：按住满 1 秒才切背光 */
-            if (ev == KEY_EVENT_UP) {
-                const uint32_t t0 = OSTimeGet();
-
-                while ((KEY_ReadRaw() & 0x08u) != 0u) {
-                    if ((OSTimeGet() - t0) >= UI_BACKLIGHT_HOLD_MS) {
-                        ui_toggle_backlight();
-                        break;
-                    }
-                    OSTimeDlyHMSM(0u, 0u, 0u, 10u);
-                }
-                /* 等松开，避免松手瞬间被当成新的一次按下 */
-                while ((KEY_ReadRaw() & 0x08u) != 0u) {
-                    OSTimeDlyHMSM(0u, 0u, 0u, 10u);
-                }
-                OSTimeDlyHMSM(0u, 0u, 0u, KEY_SCAN_PERIOD_MS);
-                continue;
-            }
 
             ui_apply_event(ev);
             ui_settings_save();     /* 约 3 ms 的 Flash 写，发生在按键之后 */
@@ -665,11 +632,15 @@ static int ui_state_selftest(void)
     page = s_ui_state & UI_PAGE_MASK;
     ok &= (page == 3u) ? 1u : 0u;
 
-    ui_apply_event(KEY_EVENT_KEY1);                 /* 换刷新率 → 档位 2 */
+    ui_apply_event(KEY_EVENT_KEY1);                 /* DOWN → 档位 2（最慢） */
     rate = (s_ui_state >> UI_RATE_SHIFT) & UI_RATE_MASK;
     ok &= (rate == 2u) ? 1u : 0u;
 
-    g_ui_selftest_steps = 6u;
+    ui_apply_event(KEY_EVENT_UP);                   /* UP → 回到档位 1 */
+    rate = (s_ui_state >> UI_RATE_SHIFT) & UI_RATE_MASK;
+    ok &= (rate == 1u) ? 1u : 0u;
+
+    g_ui_selftest_steps = 7u;
     g_ui_selftest_ok = (int32_t)ok;
 
     /* 复位到默认状态：第 0 页、10 Hz、背光开 */

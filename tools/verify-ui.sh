@@ -100,8 +100,8 @@ printf "  %-42s %s 步\n" "按键状态机自检 (DL-09.3)" "${steps:-?}"
 chk "页面在持续绘制 (DL-09.1)" \
     "$([ -n "$pages1" ] && [ -n "$pages2" ] && [ "$pages2" -gt "$pages1" ] && echo ok || echo "${pages1:-?}->${pages2:-?}")" "ok"
 chk "按键状态机自检通过 (DL-09.3)" "${selftest:-x}" "1"
-# 页面从 3 页变成 4 页（多了频谱页）后，自检走 6 个事件
-chk "状态机走过 6 个事件 (DL-09.3)" "${steps:-x}" "6"
+# 4 页 × 下一页、一次上一页、DOWN 与 UP 各一次 = 7 个事件
+chk "状态机走过 7 个事件 (DL-09.3)" "${steps:-x}" "7"
 chk "单页 ≤ 60 ms (DL-09.2)" \
     "$([ -n "$frame" ] && [ "$frame" -gt 0 ] && [ "$frame" -le 60000 ] && echo ok || echo "${frame:-?} µs")" "ok"
 chk "界面无绘制错误" "${err:-x}" "0"

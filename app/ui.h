@@ -40,7 +40,6 @@ extern volatile uint32_t g_ui_draw_us;      /* 其中图元绘制（进条带缓
 extern volatile uint32_t g_ui_flush_us;     /* 其中推送条带到屏（FSMC 写） */
 extern volatile uint32_t g_ui_clear_us;     /* 启动时整屏填充一次，单独量 FSMC 吞吐 */
 extern volatile uint32_t g_ui_key_events;   /* 收到的按键事件数 */
-extern volatile int32_t  g_ui_backlight;    /* 背光状态 */
 extern volatile int32_t  g_ui_err;          /* 绘制失败次数 */
 extern volatile int32_t  g_ui_selftest_ok;   /* 状态机自检结果（1 = 通过） */
 extern volatile uint32_t g_ui_selftest_steps;/* 自检走过的按键事件数 */
