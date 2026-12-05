@@ -74,7 +74,10 @@ volatile uint32_t g_samp_post_fail;
 volatile uint32_t g_samp_consumed;
 volatile uint32_t g_samp_overrun;
 volatile uint32_t g_samp_i2c_err;
-volatile uint32_t g_samp_seq_gap;        /* 消费侧看到序号断号的次数（应为 0） */
+volatile uint32_t g_samp_seq_gap;
+/* 输出任务跑到哪一步（排障用：卡住时读它就知道停在哪个阶段）
+ *   1 循环开始 2 抽队列 4 打印汇总（导出已移走，3/5/6 不再使用） */
+volatile uint32_t g_task_out_stage;
 
 volatile uint32_t g_samp_period_min_us;
 volatile uint32_t g_samp_period_max_us;
@@ -444,6 +447,21 @@ static void Task_Log(void *pdata)
 
     for (;;) {
         Log_Service();
+
+        /* 串口命令 'D'：把板载 Flash 里的日志导出去（tools/log_dump.py）。
+         *
+         * 导出放在这个任务里，不放样本输出任务：导出一块要等串口缓冲腾地方，
+         * 几秒钟里输出任务就抽不了队列，200 Hz 的生产者在 160 ms 内把它灌满，
+         * 投递失败一路涨（2026-12-05 实测 fail=7948）。日志任务是最低优先级，
+         * 导出期间拖住的只有它自己。 */
+        {
+            uint8_t cmd = 0u;
+
+            if ((UART_ReadByte(&cmd) != 0) && ((cmd == (uint8_t)'D') || (cmd == (uint8_t)'d'))) {
+                (void)Log_Dump(0u);
+            }
+        }
+
         OSTimeDly(20u);                 /* 20 ms 一次：环 8 KB 够 1.1 秒的采样量 */
     }
 }
@@ -464,11 +482,13 @@ static void Task_SampleOut(void *pdata)
     (void)pdata;
 
     for (;;) {
+        g_task_out_stage = 1u;
         /* 每 50 ms 把队列抽干一次（200 Hz × 50 ms = 10 条，队列深 32，余量足够），
          * 每 10 次（500 ms）才打印一行。一开始写成"500 ms 醒一次"，结果 200 Hz
          * 生产者在 160 ms 内就把队列灌满了，投递失败每秒一百多条。 */
         OSTimeDly(50u);
 
+        g_task_out_stage = 2u;
         /* OSQAccept(): 不阻塞地取一条；队列空时返回 NULL。
          * 不能用 OSQPend(..., 0, ...)：这个版本里 timeout=0 是"永久等"，
          * 而我们这里要的是把队列抽干后立刻去打印。 */
@@ -500,16 +520,9 @@ static void Task_SampleOut(void *pdata)
             }
         }
 
-        /* 串口命令：PC 发 'D' 就把板载 Flash 里的日志导出去（tools/log_dump.py）。
-         * 放在这个最低优先级的任务里，导出期间只会拖慢它自己。 */
-        {
-            uint8_t cmd = 0u;
-
-            if ((UART_ReadByte(&cmd) != 0) && ((cmd == (uint8_t)'D') || (cmd == (uint8_t)'d'))) {
-                (void)Log_Dump(0u);
-            }
-        }
-
+        /* 只抽队列 + 定期打印。导出由 Task_Log 负责：这里若去做导出，
+         * 队列必然被 200 Hz 的生产者灌满。 */
+        g_task_out_stage = 4u;
         wake++;
         if ((wake % 10u) != 0u) {
             continue;                   /* 还没到 500 ms，只抽队列不打印 */
@@ -612,4 +625,4 @@ int Sampler_Init(void)
     return 0;
 }
 
-SYS_INIT(Sampler_Init, POST_KERNEL, 10);
+SYS_INIT(Sampler_Init, APPLICATION, 10);

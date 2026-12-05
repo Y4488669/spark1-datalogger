@@ -38,7 +38,8 @@
 `OSInit()` 之前；`POST_KERNEL` 在 `OSInit()` 之后（互斥量、信号量、任务可用了）；
 `APPLICATION` 在 `OSStart()` 之前。没有 SMP，因此不需要 Zephyr 的第六级。
 
-`BSP_Init()` 改名 `Board_Init()`，只剩"依次跑完 `OSInit()` 之前的三级"这一个动作，
+`BSP_Init()` 先改名 `Board_Init()`（只跑 `OSInit()` 之前的级别），后来连它一起删掉：
+现在 `main()` 只有一个 `for` 循环跑完全部五级，
 原来的四步初始化各自变成一条 `SYS_INIT`。
 
 ## 与 Zephyr 的一处故意偏离
@@ -65,7 +66,9 @@ Zephyr 的 `struct init_entry` 有两个字段：`init_fn` 与 `dev`，`z_sys_in
 收益是"初始化顺序"彻底数据化：加一步初始化只写一行 `SYS_INIT`，不用找调用点、
 不用和同事约定先后。顺序可以在构建产物里核对（`tools/check-static.sh` 读
 `.z_init` 段符号，检查时钟 → 节拍 → GPIO → LED）。`main()` 也变短了，只剩
-`Board_Init()` → `OSInit()` → `POST_KERNEL` → `APPLICATION` → 建任务 → `OSStart()`。
+`EARLY` → … → `APPLICATION`（逐级跑完）→ `OSStart()`。`OSInit()` 本身也是
+`PRE_KERNEL_1` 级的一条注册条目（优先级 5，时钟之后、节拍之前），任务创建在
+`APPLICATION` 级。
 
 代价有三条。一是每个设备多占一条 init entry（8 字节 ROM）。二是同一优先级内按段名字典序
 排列，那是稳定顺序但不该用来表达依赖，所以优先级要留出间隔（本工程用 0/10/20/30/40）。

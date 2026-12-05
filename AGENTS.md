@@ -25,8 +25,8 @@
 - **互斥量的 PIP 必须比所有使用它的任务优先级高（数值更小）**（现为 3，用户任务用 4、5）。
   否则 `OSMutexPend()` 交出锁却返回 `OS_ERR_PIP_LOWER`，只在 `err == OS_ERR_NONE` 时才
   `OSMutexPost()` 会导致锁泄漏与自锁死。`app/app.c` 有编译期检查。
-- **对象的创建顺序固定**：`Board_Init()` → `OSInit()` → 创建互斥量与事件 → `OSTaskCreate()` →
-  `OSStart()`。`OSMutexCreate()` 早于 `OSInit()` 会失败，OS 不会启动（这正是 App 的互斥量注册在
+- **对象的创建顺序固定**：`OSInit()`（`PRE_KERNEL_1` 级，优先级 5，在节拍启动之前）→
+  创建互斥量与事件、`OSTaskCreate()`（`APPLICATION` 级）→ `OSStart()`。`OSMutexCreate()` 早于 `OSInit()` 会失败，OS 不会启动（这正是 App 的互斥量注册在
   `POST_KERNEL` 级别的原因）。
 - 引脚与有效电平只写在 `board/devices.c`、`board/key.h`：LED 共阳低电平点亮，按键按下为低电平。
   改接线时改这两处，不要改驱动或调用处的极性。仓库没有 `BSP/` 层。

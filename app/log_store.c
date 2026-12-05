@@ -12,6 +12,7 @@
 #include "board/delay.h"
 #include "board/uart.h"
 #include "core/crc32.h"
+#include "core/init.h"
 
 #include "device/device.h"
 #include "app/proto.h"
@@ -26,6 +27,9 @@ volatile uint32_t g_log_bytes;
 volatile int32_t  g_log_flush_status;
 volatile uint32_t g_log_tail_addr;
 volatile uint32_t g_log_dump_cmds;
+volatile uint32_t g_log_dump_aborted;   /* 对端不再收（串口没人读）而中止的次数 */
+/* 导出走到哪一步（排障用）：1 进入 2 逐块 3 等串口空间 4 发切片 5 收尾 */
+volatile uint32_t g_log_dump_stage;
 volatile uint32_t g_log_dump_blocks;
 volatile uint32_t g_log_dump_hdr_bad;
 volatile uint32_t g_log_dump_crc_bad;
@@ -330,6 +334,7 @@ uint32_t Log_Dump(uint32_t max_blocks)
 
     g_log_dump_scanned = 0u;
     g_log_dump_chunks = 0u;
+    g_log_dump_stage = 1u;
 
     for (uint32_t i = 0u; (i < s_cfg.block_count) && (sent < total); i++) {
         uint32_t len = 0u;
@@ -358,27 +363,61 @@ uint32_t Log_Dump(uint32_t max_blocks)
                 n = 512u;
             }
             /* 等串口缓冲腾出空间（每片约 45 ms @115200），期间让出 CPU。
-             * 加超时兜底：真出意外也不能把输出任务永久卡住。 */
+             *
+             * 超时 = 对端已经不收了（PC 端脚本退出、USB 断开、或没人跑
+             * tools/log_dump.py）。这时必须**整次导出收手**：只放弃当前这一片
+             * 是没用的——下一片照样等满 1 秒，几百块下来就是把输出任务
+             * 按小时级卡死，队列灌满、日志停写、界面还在跑，看着像"板子卡在
+             * 某个里"。2026-12-01 实测就是这样挂住的。 */
             {
                 uint32_t waited = 0u;
 
+                g_log_dump_stage = 3u;
                 while (UART_TxFree() < (n + 32u)) {
                     Delay_Ms(2u);
                     waited++;
-                    if (waited > 500u) {        /* 1 秒还腾不出来：放弃这一片 */
-                        break;
+                    if (waited > 500u) {        /* 1 秒还腾不出来：对端跑了 */
+                        g_log_dump_aborted++;
+                        goto dump_done;
                     }
                 }
             }
+            g_log_dump_stage = 4u;
             Proto_SendBlockChunk(i, off, &blk[off], n);
             g_log_dump_chunks++;
         }
         sent++;
     }
 
-    Log_Printf("log: 导出完成 %lu 块\n", (unsigned long)sent);
+dump_done:
+    g_log_dump_stage = 5u;
+    if (g_log_dump_aborted != 0u) {
+        Log_Printf("log: 导出中止（对端不收）已发 %lu 块\n", (unsigned long)sent);
+    } else {
+        Log_Printf("log: 导出完成 %lu 块\n", (unsigned long)sent);
+    }
     g_log_dump_blocks = sent;
     Proto_SetLogging(1);
     Proto_SetSampleStream(1);       /* 恢复实时帧流 */
     return sent;
 }
+
+/* ---------------------------------------------------------------- 启动注册 */
+/* 日志的启动扫描（只读块头，约 60 ms）属于日志层，注册在这里。
+ * 级别 APPLICATION：等 W25Q64（PRE_KERNEL_2）就绪，又不占设备的初始化名额。
+ * base_addr 用 0、长度用整片，等于"8 MB 全给日志"。 */
+
+static int log_store_init(void)
+{
+    static const struct log_store_cfg cfg = {
+        .base_addr   = 0x000000u,
+        .block_count = W25Q_SECTOR_COUNT,
+    };
+
+    if (!device_is_ready(&dev_w25q) || (Log_Init(&cfg) != 0)) {
+        return 0;               /* 不算启动失败：没有日志也能用 */
+    }
+    Proto_SetLogging(1);
+    return 0;
+}
+SYS_INIT(log_store_init, APPLICATION, 30);

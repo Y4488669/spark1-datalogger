@@ -1,18 +1,23 @@
 /**
   ******************************************************************************
-  * @file    datalogger_main.c
-  * @brief   datalogger 应用的入口：采样任务 + 三页界面
+  * @file    main.c
+  * @brief   datalogger 主固件的入口
   *
-  *          与主固件（LED 演示）共用板级、设备与内核配置，只是应用层不同：
-  *            spark1_datalogger（本文件，主固件）：三传感器采样 + 四页界面 + 日志
-  *            led_demo（tests/led_demo/）      ：LED 效果 + 按键演示（UOS-01~04 的验收入口）
+  *          三传感器采样（200/10/1 Hz）+ 四页界面 + 配置持久化 + 频谱 +
+  *          串口采集卡 + 板载 W25Q64 掉电安全日志。
   *
-  *          启动顺序与主固件一致，具体谁在第几级注册由 core/init 的排序决定：
-  *            Board_Init()                       EARLY → PRE_KERNEL_2
-  *            OSInit()
-  *            sys_init_run_level(POST_KERNEL)    互斥量、消息队列、各任务
-  *            sys_init_run_level(APPLICATION)    依赖前面所有成果的条目
-  *            OSStart()
+  *          **这个文件只有启动入口，没有任何一条初始化。** 顺序完全由注册决定：
+  *          每个模块在自己文件末尾用 SYS_INIT() / DEVICE_DEFINE() 声明级别与
+  *          优先级（见 docs/decisions/init-entry-sections.md）。改顺序就改那个
+  *          数字，不要在这里加调用。
+  *
+  *             EARLY          FPU、RCC/GPIO 时钟                    board/board.c
+  *             PRE_KERNEL_1   时钟 → OSInit() → 节拍 → 串口/GPIO/I²C  board/、app/os_glue.c
+  *             PRE_KERNEL_2   SPI2、三颗传感器、显示屏               board/devices.c
+  *             POST_KERNEL    （空，留给"设备就绪但还不能建任务"的条目）
+  *             APPLICATION    Sampler_Init(10) → Ui_Init(20)        app/sampler.c、app/ui.c
+  *                            → log_store_init(30) → proto_init(40) app/log_store.c、app/proto.c
+  *             OSStart()
   ******************************************************************************
   */
 
@@ -20,38 +25,12 @@
 
 #include "core/init.h"
 
-#include "app/log_store.h"
-#include "app/proto.h"
-
-#include "board/devices.h"
-#include "device/flash/w25q.h"
-
 int main(void)
 {
-    Board_Init();               /* 板级与设备：EARLY 到 PRE_KERNEL_2 */
-
-    OSInit();                   /* uC/OS-II 初始化 */
-
-    /* POST_KERNEL：Sampler_Init（队列/互斥量/采样任务）、Ui_Init（界面/按键任务） */
-    (void)sys_init_run_level(INIT_LEVEL_POST_KERNEL);
-
-    (void)sys_init_run_level(INIT_LEVEL_APPLICATION);
-
-    /* 采集卡默认关闭：主固件与调试都靠串口看日志，乱发帧会淹掉它们。
-     * datalogger 固件打开它，PC 端用 tools/dl_acquire.py 接收。 */
-    Proto_SetEnabled(1);
-
-    /* 板载 W25Q64 上的掉电安全日志：启动扫描（只读块头，约 60 ms）
-     * 找到上次写到哪，之后每帧同时落盘 */
-    {
-        static const struct log_store_cfg log_cfg = {
-            .base_addr   = 0x000000u,
-            .block_count = W25Q_SECTOR_COUNT,
-        };
-
-        if (device_is_ready(&dev_w25q) && (Log_Init(&log_cfg) == 0)) {
-            Proto_SetLogging(1);
-        }
+    /* 五级依次跑；每级内部再按 (优先级, 条目名) 排。
+     * 失败只记账不中止——单个外设没初始化好不该让整机不启动。 */
+    for (enum init_level lv = INIT_LEVEL_EARLY; lv < INIT_LEVEL_COUNT; lv++) {
+        (void)sys_init_run_level(lv);
     }
 
     OSStart();                  /* 启动多任务调度，永不返回 */

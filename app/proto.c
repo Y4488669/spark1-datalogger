@@ -8,10 +8,12 @@
 #include <string.h>
 
 #include "app/proto.h"
+#include "app/app_cfg.h"        /* PROTO_ENABLE_AT_BOOT */
 
 #include "board/uart.h"
 #include "app/log_store.h"
 #include "core/crc32.h"
+#include "core/init.h"
 
 volatile uint32_t g_proto_frames;
 volatile uint32_t g_proto_bytes;
@@ -153,3 +155,18 @@ void Proto_SendBlockChunk(uint32_t block_index, uint32_t offset,
     }
     proto_send(PROTO_TYPE_BLOCK, p, (uint16_t)(6u + len));
 }
+
+/* ---------------------------------------------------------------- 启动注册 */
+/* 采集卡默认开着（PROTO_ENABLE_AT_BOOT）：PC 端接上 tools/dl_acquire.py 就有帧。
+ * 关掉它的理由只有一个——调试时乱发的帧会淹掉串口日志。 */
+
+static int proto_init(void)
+{
+#if PROTO_ENABLE_AT_BOOT
+    Proto_SetEnabled(1);
+#else
+    Proto_SetEnabled(0);
+#endif
+    return 0;
+}
+SYS_INIT(proto_init, APPLICATION, 40);

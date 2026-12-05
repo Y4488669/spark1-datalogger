@@ -94,7 +94,8 @@
 - DEV-08.3 五个级别的起始符号都存在，且起始地址按级别递增。
 - DEV-08.4 `SYS_INIT` 的级别参数只接受 `EARLY`、`PRE_KERNEL_1`、`PRE_KERNEL_2`、
   `POST_KERNEL`、`APPLICATION` 五个单词。
-- DEV-08.5 板级启动入口 `Board_Init()` 只负责依次跑完 `OSInit()` 之前的三级，自身不含初始化逻辑。
+- DEV-08.5 启动入口只有一个循环：按 `EARLY` → `APPLICATION` 逐级执行，然后 `OSStart()`；
+  入口里没有任何一条具体的初始化调用，顺序完全由注册的 (级别, 优先级) 决定。
 - DEV-08.6 依赖方向只有 `device` → `core/init`：`core/init.h` 与 `core/init.c` 不包含
   `device/device.h`、不使用 `struct device`、不调用 `device_init()`。
 

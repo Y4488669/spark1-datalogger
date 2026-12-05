@@ -170,3 +170,12 @@ git branch --show-current
 
 需求条目的状态值、验收编号、核对行等固定写法以 `scripts/wiki/formats.md` 为准；
 配置字段与规则名按名称在 `scripts/wiki/reference.md` 里搜索。
+### 初始化条目一律写在文件末尾
+
+`SYS_INIT()` / `DEVICE_DEFINE()` 集中放在定义它的文件末尾，按 (级别, 优先级) 排序，
+函数定义处不夹注册语句。例外是 `board/devices.c` 的 `DEVICE_DEFINE()`：它紧贴
+对应的 `*_config` 与实例结构体，搬走就要写一堆前置声明。
+
+这条约定的用处不是美观：注册散落在函数之间时，读代码的人无法一眼确认"这个模块
+参与了启动的哪几步"，同一条注册也容易被写上两次。
+

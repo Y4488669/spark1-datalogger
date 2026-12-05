@@ -72,7 +72,8 @@ extern volatile uint32_t g_samp_post_fail;        /* 队列满而投失败的次
 extern volatile uint32_t g_samp_consumed;         /* 输出任务取走的样本数 */
 extern volatile uint32_t g_samp_overrun;          /* 错过截止时间的次数（应为 0） */
 extern volatile uint32_t g_samp_i2c_err;          /* 传感器读失败的次数 */
-extern volatile uint32_t g_samp_seq_gap;          /* 消费侧看到序号断号的次数（应为 0） */
+extern volatile uint32_t g_samp_seq_gap;
+extern volatile uint32_t g_task_out_stage;          /* 消费侧看到序号断号的次数（应为 0） */
 
 extern volatile uint32_t g_samp_period_min_us;    /* 实测最小间隔（200 Hz 那个任务） */
 extern volatile uint32_t g_samp_period_max_us;    /* 实测最大间隔 */

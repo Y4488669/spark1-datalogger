@@ -528,10 +528,11 @@ chk "DL-12.6 写之前先判剩余空间（不产生半截帧）" \
     "$(ge "$(code_lines $PR | grep -c 'UART_TxFree')" 1)" "yes"
 chk "DL-12.6 丢帧有计数" \
     "$(ge "$(code_lines $PR | grep -c 'g_proto_overflow')" 2)" "yes"
-# 主固件（app/main.c）是 datalogger，会打开采集卡；
-# LED 演示固件（tests/led_demo/main.c）不开，免得样本帧淹掉它的调试输出
-chk "DL-12.x 主固件打开采集卡" \
-    "$(ge "$(code_lines app/main.c | grep -c 'Proto_SetEnabled(1)')" 1)" "yes"
+# 采集卡的开机开关在 app/proto.c 的 APPLICATION 条目里，默认值来自
+# app_cfg.h 的 PROTO_ENABLE_AT_BOOT（main.c 只负责逐级跑启动序列）
+chk "DL-12.x 主固件开机打开采集卡" \
+    "$(code_lines app/proto.c | grep -q 'SYS_INIT(proto_init, APPLICATION' && \
+       code_lines app/app_cfg.h | grep -q '#define PROTO_ENABLE_AT_BOOT    1' && echo y)" "y"
 echo
 echo "--- DL-13 板载 Flash 日志 ---"
 SPID=device/spi/spi_stm32.c

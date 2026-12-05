@@ -217,7 +217,6 @@ static int board_spi2_pins_init(void)
     return 0;
 }
 
-SYS_INIT(board_spi2_pins_init, PRE_KERNEL_1, 22);
 
 static const struct spi_stm32_config spi2_config = {
     .base = {
@@ -241,3 +240,8 @@ static struct w25q_data w25q_data;
 
 DEVICE_DEFINE(dev_w25q, "W25Q64", w25q_init, &w25q_data, &w25q_config,
               PRE_KERNEL_2, 20, NULL);
+
+/* ---------------------------------------------------------------- 注册 */
+/* 本文件的非设备条目（设备条目见各自的 DEVICE_DEFINE：它们必须贴着对应的
+ * config 与实例结构体，不能搬到文件末尾，否则要前置声明一堆结构体）。 */
+SYS_INIT(board_spi2_pins_init, PRE_KERNEL_1, 22);

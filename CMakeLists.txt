@@ -172,6 +172,10 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE ${MCU_DEFINES})
 target_compile_options(${PROJECT_NAME} PRIVATE
     -Wall
     -Wextra
+    # 注意：没有开 -Wundef。它本来能挡住"`#if 某宏` 里宏没 include 到、静默取 0"
+    # （2026-12-05 栽过一次：proto.c 看不到 app_cfg.h，PROTO_ENABLE_AT_BOOT
+    # 恒为 0，采集卡开机干脆没打开），但 vendor 的 HAL 头里有几百处未定义的
+    # USE_HAL_xxx_REGISTER_CALLBACKS，开了会淹掉真正有用的告警。
     -Wno-unused-parameter
     -ffunction-sections
     -fdata-sections
@@ -197,6 +201,20 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
 )
 
 # ------------------------------------------------------------------ 生成 hex / bin
+# 必须挂成 POST_BUILD：写成独立的 custom_target 就不在默认构建图里，
+# `cmake --build --preset Debug` 只更新 .elf，而 .hex 保持上一次的样子——
+# 于是"编译成功、烧写成功"，但烧进去的是旧固件（2026-12-05 实际踩过：
+# 改了采样输出任务却怎么验证都不对，因为 hex 是前一天的）。
+set(HEX_FILE "${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}.hex")
+set(BIN_FILE "${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}.bin")
+
+add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+    COMMAND ${CMAKE_OBJCOPY} -O ihex   $<TARGET_FILE:${PROJECT_NAME}> "${HEX_FILE}"
+    COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${PROJECT_NAME}> "${BIN_FILE}"
+    BYPRODUCTS "${HEX_FILE}" "${BIN_FILE}"
+    COMMENT "生成 ${PROJECT_NAME}.hex / .bin"
+    VERBATIM
+)
 # ------------------------------------------------------------------ 烧写 / 调试（ST-Link）
 # STM32CubeProgrammer CLI（ST-Link）
 find_program(STM32_PROGRAMMER_CLI
@@ -210,14 +228,14 @@ if(STM32_PROGRAMMER_CLI)
     # ── 主固件 ──
     # 普通连接烧写（板子正常运行状态）
     add_custom_target(flash
-        COMMAND ${STM32_PROGRAMMER_CLI} -c port=SWD -w $<TARGET_FILE:${PROJECT_NAME}> -v -rst
+        COMMAND ${STM32_PROGRAMMER_CLI} -c port=SWD -w ${HEX_FILE} -v -rst
         DEPENDS ${PROJECT_NAME}
         COMMENT "用 ST-Link 烧写主固件（STM32_Programmer_CLI）"
         VERBATIM
     )
     # connect-under-reset：程序跑飞 / 进了低功耗 / SWD 连不上时用这个
     add_custom_target(flash-ur
-        COMMAND ${STM32_PROGRAMMER_CLI} -c port=SWD mode=UR -w $<TARGET_FILE:${PROJECT_NAME}> -v -rst
+        COMMAND ${STM32_PROGRAMMER_CLI} -c port=SWD mode=UR -w ${HEX_FILE} -v -rst
         DEPENDS ${PROJECT_NAME}
         COMMENT "用 ST-Link 在复位状态下烧写（connect under reset）"
         VERBATIM

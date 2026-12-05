@@ -91,7 +91,8 @@ SYS_INIT(fn, PRE_KERNEL_1, 10)      DEVICE_DEFINE(id, ..., PRE_KERNEL_1, 20, api
 
 | 级别 | `main()` 里的位置 | 能用的东西 |
 |---|---|---|
-| `EARLY` / `PRE_KERNEL_1` / `PRE_KERNEL_2` | `Board_Init()` 里跑完，`OSInit()` 之前 | 寄存器、HAL |
+| `EARLY` / `PRE_KERNEL_1` | FPU、时钟、`OSInit()`、节拍、串口、GPIO、I²C | 寄存器、HAL |
+| `PRE_KERNEL_2` | 三颗传感器、显示屏、SPI2 / W25Q64 | 寄存器、HAL |
 | `POST_KERNEL` | `OSInit()` 之后 | 互斥量、信号量、任务 |
 | `APPLICATION` | `OSStart()` 之前 | 上面所有级别的成果 |
 

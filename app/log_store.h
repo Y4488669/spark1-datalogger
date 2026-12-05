@@ -93,6 +93,7 @@ extern volatile uint32_t g_log_bytes;           /* 本次运行写入数据的�
 extern volatile int32_t  g_log_flush_status;    /* 最近一次落盘的结果 */
 extern volatile uint32_t g_log_tail_addr;       /* 当前块在 Flash 里的地址 */
 extern volatile uint32_t g_log_dump_cmds;       /* 收到的导出命令数（排障） */
+extern volatile uint32_t g_log_dump_aborted;   /* 对端不收而中止的次数 */
 extern volatile uint32_t g_log_dump_blocks;     /* 最近一次导出成功发出的块数 */
 extern volatile uint32_t g_log_dump_hdr_bad;    /* 导出时块头无效的块数 */
 extern volatile uint32_t g_log_dump_crc_bad;    /* 导出时数据 CRC 不过的块数 */

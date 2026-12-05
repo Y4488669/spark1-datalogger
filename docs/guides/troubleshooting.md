@@ -53,9 +53,12 @@ STM32_Programmer_CLI -c port=SWD mode=HotPlug -r32 <地址> <字节数>
 `OSMutexCreate()`、`OSSemCreate()` 这类对象创建依赖 `OSInit()` 建好的空闲链，
 在 `OSInit()` 之前调用会返回 `OS_ERR_PEVENT_NULL`；如果代码在创建失败时死等，程序就停在那里。
 
-**处理。** 顺序固定为 `Board_Init()` → `OSInit()` → 跑 `POST_KERNEL` 级 → 跑 `APPLICATION` 级
-→ `OSTaskCreate()` → `OSStart()`。互斥量这类依赖内核对象的初始化必须注册在 `POST_KERNEL`，
-写在 `PRE_KERNEL_*` 会拿到 `OS_ERR_PEVENT_NULL`，然后 `OSStart()` 根本不会被执行。
+**处理。** 现在的顺序是注册出来的，`main()` 只做"逐级跑完 + `OSStart()`"：
+
+1. `PRE_KERNEL_1` 级优先级 5 的条目调 `OSInit()`（时钟之后、节拍之前）；
+2. 创建互斥量、事件、任务这类依赖内核对象的条目注册在 `APPLICATION` 级；
+3. 注册在 `PRE_KERNEL_*` 会拿到 `OS_ERR_PEVENT_NULL`，`OSStart()` 就不会被执行。
+
 计数器类对象创建失败时，宁可返回非 0 让 `sys_init_run_level()` 记一笔，也不要静默继续。
 
 ## 互斥量把任务锁死
@@ -117,19 +120,67 @@ STM32_Programmer_CLI -c port=SWD -w build/Debug/spark1_datalogger.hex -v -rst
 另外，宿主机**先打开串口再复位板子**：USB CDC 没有流控，主机打开端口之前发出去的
 字节会丢。
 
+## `#if 宏` 静默取 0：功能"没打开"但编译毫无提示
+
+**症状。** 把"开机打开采集卡"写成 `#if PROTO_ENABLE_AT_BOOT ... #endif`，编译干净通过，
+但串口一帧都没有；同一个宏在别的文件里明明有值。
+
+**原因。** `proto.c` 只 include 了 `app/proto.h`、`board/uart.h`，没有 include
+`app/app_cfg.h`，于是宏未定义，`#if` 里的标识符按 C 标准**静默当作 0**。加上
+`-Wundef` 会报警，但 vendor 的 HAL 头里有几百处未定义的 `USE_HAL_xxx_REGISTER_CALLBACKS`，
+开了会淹掉真正有用的告警，所以本工程没开。
+
+**处理。** 谁用宏谁负责 include 那个配置头；`#if` 分支的宏一律来自
+`app/app_cfg.h`、`app/os_cfg.h` 这类明确 include 过的文件。改完先确认行为，
+不要只看"编译通过"。
+
+## 编译成功、烧写成功，但板上跑的还是旧固件
+
+**症状。** 改了一处代码，`cmake --build` 通过、`STM32_Programmer_CLI -w ...hex` 也报 verified，
+但改动的行为完全没有出现；用 `nm` 从 ELF 取符号地址读内存，读出来的值像是"整体错位 4 字节"
+（比如 `post_fail` 读成 `overrun` 的值）。2026-12-05 在这上面查了半小时。
+
+**原因。** `.hex` / `.bin` 是用 `add_custom_target` 生成的，不在默认构建图里：
+`cmake --build --preset Debug` 只更新 `.elf`，`.hex` 停在昨天那次构建。
+`stat` 一看就清楚——`.elf` 是 12:03，`.hex` 是前一天 23:16。
+
+**处理。** 生成 hex/bin 必须挂成 `add_custom_command(TARGET ... POST_BUILD ...)`，
+并且 `flash` 目标烧的是 `${HEX_FILE}` 而不是随手写的路径。怀疑烧错时先比时间戳：
+
+```bash
+stat -c '%n %y' build/Debug/spark1_datalogger.elf build/Debug/spark1_datalogger.hex
+```
+
+`.hex` 不新于 `.elf` 就一定烧的是旧固件，此时用 ELF 读内存得到的地址全是错的。
+
+## 串口导出把样本队列卡满
+
+**症状。** PC 端发 `'D'` 导出日志，脚本只读两秒就退出；之后 `投递失败`/`错过截止` 一路涨，
+采样序号断号，界面还在刷新但采样停了。
+
+**原因。** 导出当初写在**样本输出任务**里。导出每发 512 字节都要等串口环形缓冲腾地方，
+几秒钟里这个任务抽不了队列，200 Hz 的生产者在 160 ms 内就把 32 深的队列灌满。
+对端不收了更糟：每一片都等满 1 秒超时才放弃，一千多个块就是小时级卡死。
+
+**处理。** 两条一起改：
+
+- 导出移到最低优先级的日志任务（`Task_Log`），输出任务只管抽队列；
+- 等串口空间的超时不再是"放过这一片"，而是**整次导出收手**（`g_log_dump_aborted` 计数）。
+
 ## 裸机自检固件里设备"未就绪"
 
 **症状。** 自检固件（`bus_scan`、`sensor_read` 这类不启动 uC/OS-II 的程序）里
 `device_is_ready()` 返回 0，对应的驱动日志一行都没有；同样的代码在主固件里一切正常。
 
-**原因。** `Board_Init()` 只执行 `EARLY`、`PRE_KERNEL_1`、`PRE_KERNEL_2` 三级。
-`POST_KERNEL` 是 `app/main.c` 在 `OSInit()` 之后单独触发的一级——裸机自检固件没有那一步。
+**原因。** 驱动注册在 `APPLICATION`（或更高）级，而那个级别是 `main()` 里跑完启动序列才执行的
+——裸机自检程序自己另有一套 `main()`，根本没跑那几级。
 
 **处理。** 先判断这个驱动到底需不需要内核：
 
-- 只用 `HAL_Delay()`、不调内核服务 → 注册到 `PRE_KERNEL_2`，裸机固件也能初始化；
-- 需要 `OSMutexCreate()` / `OSTimeDly()` 之类 → 只能留在 `POST_KERNEL`，
-  并且只能在主固件里用，自检固件里别引用它。
+- 只用 `HAL_Delay()`、不调内核服务 → 注册到 `PRE_KERNEL_2`；
+- 需要 `OSMutexCreate()` / `OSTimeDly()` 之类 → 只能在主固件里用。
+
+**补充。** 项目收尾时自检固件已全部删除，现在只有主固件一个可执行文件。
 
 ## LCD 读回来的数据每次都不一样（或恒定 0x80）
 

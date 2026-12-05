@@ -8,13 +8,14 @@
   *
   *            EARLY        prio 0   HAL_Init()           NVIC 分组、FLASH 预取
   *            PRE_KERNEL_1 prio 0   SystemClock_Config()  HSE 8MHz → 168MHz
+  *            PRE_KERNEL_1 prio 5   OSInit()              内核（在 app/os_glue.c）
   *            PRE_KERNEL_1 prio 10  SysTick_init()        uC/OS-II 节拍
-  *            PRE_KERNEL_1 prio 20  KEY_GPIO_Config()     按键端口
+  *            PRE_KERNEL_1 prio 30  KEY_GPIO_Config()     按键端口
   *
   *          LED 端口的初始化由设备框架负责（board/devices.c 里的 dev_gpiof
   *          与 dev_led_red/blue），见 DEV-09。
   *
-  *          Board_Init() 只是把这三段串起来，本身不含任何初始化逻辑。
+  *          这几条都只是注册，由 main() 逐级执行；调用处不知道谁先谁后。
   ******************************************************************************
   */
 
@@ -41,8 +42,6 @@ static int board_fpu_init(void)
     FPU->FPCCR |= (1uL << 31) | (1uL << 30); /* ASPEN | LSPEN */
     return 0;
 }
-
-SYS_INIT(board_fpu_init, EARLY, 0);
 #endif
 
 /** @brief HAL 基础初始化：NVIC 优先级分组 4、FLASH 预取、SysTick 1ms 初值 */
@@ -78,7 +77,20 @@ static int bsp_key_init(void)
 }
 
 /* ---------------------------------------------------------------- 注册 */
-/* 级别单词与优先级一起决定顺序，不再依赖函数调用次序 */
+/* 本文件的初始化条目全在这里，不散在函数后面：看一个地方就知道这个文件往
+ * 启动序列里插了哪些东西、各在哪一级。级别单词与优先级一起决定顺序，
+ * 调用次序不参与排序。
+ *
+ * 优先级之间故意留空档（0 / 5 / 10 / 30），方便以后往中间插而不改动别人的数字：
+ *   0   FPU（必须最先，后面的代码可能是浮点）
+ *   0   时钟 168 MHz（节拍与串口的波特率都依赖它）
+ *   0   HAL 基础（NVIC 分组、FLASH 预取）
+ *   5   OSInit()：在 app/os_glue.c，位置在时钟之后、节拍之前（见下方说明）
+ *   10  节拍：SysTick_Config() 一调用，OSTimeTick() 就开始被调用
+ *   30  按键端口（与 I²C 的 30 同级，按条目名排序） */
+#if defined(__ARM_FP)
+SYS_INIT(board_fpu_init, EARLY,         0);
+#endif
 SYS_INIT(bsp_early_init, EARLY,         0);
 SYS_INIT(bsp_clock_init, PRE_KERNEL_1,  0);
 SYS_INIT(bsp_tick_init,  PRE_KERNEL_1, 10);
@@ -93,16 +105,3 @@ void Error_Handler(void)
     }
 }
 
-/* ---------------------------------------------------------------- 启动入口 */
-
-/**
-  * @brief 跑完 OSInit() 之前的三个级别
-  * @note  等价于依次调用 sys_init_run_level(EARLY / PRE_KERNEL_1 / PRE_KERNEL_2)。
-  *        调用者不必知道里面注册了什么、按什么顺序执行。
-  */
-void Board_Init(void)
-{
-    (void)sys_init_run_level(INIT_LEVEL_EARLY);
-    (void)sys_init_run_level(INIT_LEVEL_PRE_KERNEL_1);
-    (void)sys_init_run_level(INIT_LEVEL_PRE_KERNEL_2);
-}

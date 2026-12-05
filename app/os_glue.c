@@ -7,15 +7,38 @@
   *          于是退回 HAL_Delay 忙等）。主固件在这里给出强符号：
   *          调度器跑起来之后用 OSTimeDly，调度器没跑（启动阶段）仍然忙等。
   *
-  *          为什么必须区分：启动阶段（Board_Init()、设备初始化）调用 OSTimeDly
-  *          会因为调度器未启动而挂死或返回 OS_ERR_*；任务态里忙等则会把
-  *          低优先级任务和空闲任务一起堵住（AHT21 转换要等 90 ms）。
+  *          为什么必须区分：启动阶段（设备初始化）调用 OSTimeDly 会因为
+  *          调度器未启动而挂死或返回 OS_ERR_*；任务态里忙等则会把低优先级
+  *          任务和空闲任务一起堵住（AHT21 转换要等 90 ms）。
+  *
+  *          OSInit() 也注册在这里（PRE_KERNEL_1，优先级 5）：紧随时钟初始化、
+  *          在 SysTick 开始计节拍之前把内核数据结构准备好。原先它在 main() 里
+  *          裸调用，顺序靠调用者记得——违反"顺序靠注册"的约定。
   ******************************************************************************
   */
 
 #include "includes.h"
 
 #include "board/delay.h"
+#include "core/init.h"
+
+/* ---------------------------------------------------------------- 内核初始化 */
+
+/**
+  * @brief uC/OS-II 内核初始化（OSInit + 内部表）
+  * @note  级别与优先级的理由：
+  *          - 必须在 PRE_KERNEL_2 的设备条目之前，否则驱动的 OSMutexPend 会落在
+  *            未初始化的内核上
+  *          - 必须在 bsp_tick_init（同是 PRE_KERNEL_1，优先级 10）之前：
+  *            SysTick_Config() 一调用，节拍中断就开始打 OSTimeTick()
+  *          - 不依赖任何硬件，所以放在时钟（优先级 0）之后即可
+  */
+static int os_kernel_init(void)
+{
+    OSInit();
+    return 0;
+}
+SYS_INIT(os_kernel_init, PRE_KERNEL_1, 5);
 
 int Delay_Ms_Os(uint32_t ms)
 {

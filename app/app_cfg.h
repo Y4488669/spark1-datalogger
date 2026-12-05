@@ -19,6 +19,10 @@
 /******************* 设置任务优先级 *******************/
 
 /* 采样任务优先级最高：5 ms 的周期不能被 LED 或按键任务拖住 */
+/* 采集卡开机即启动：PC 端随时可以接 tools/dl_acquire.py。
+ * 调试串口日志时想安静，把它改成 0（或运行时 Proto_SetEnabled(0)）。 */
+#define PROTO_ENABLE_AT_BOOT    1
+
 #define SAMPLE_FAST_TASK_PRIO   2       /* 200 Hz：ICM-20608 */
 #define SAMPLE_MED_TASK_PRIO    3       /*  10 Hz：AP3216C */
 #define SAMPLE_SLOW_TASK_PRIO   4       /*   1 Hz：AHT21 */

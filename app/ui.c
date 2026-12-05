@@ -768,4 +768,4 @@ int Ui_Init(void)
     return 0;
 }
 
-SYS_INIT(Ui_Init, POST_KERNEL, 20);
+SYS_INIT(Ui_Init, APPLICATION, 20);
