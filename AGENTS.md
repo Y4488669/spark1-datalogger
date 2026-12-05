@@ -22,9 +22,10 @@
   理由与验证方式见 [硬浮点决策](docs/decisions/hard-float-abi.md)。
 - **默认数值只写在配置头。** 任务优先级与栈大小在 `app/app_cfg.h`，内核开关在 `app/os_cfg.h`，
   编译选项在 `cmake/arm-none-eabi.cmake`；不要在调用处写死。
-- **互斥量的 PIP 必须比所有使用它的任务优先级高（数值更小）**（现为 3，用户任务用 4、5）。
-  否则 `OSMutexPend()` 交出锁却返回 `OS_ERR_PIP_LOWER`，只在 `err == OS_ERR_NONE` 时才
-  `OSMutexPost()` 会导致锁泄漏与自锁死。`app/app.c` 有编译期检查。
+- **互斥量的 PIP 必须比所有使用它的任务优先级高（数值更小）**：I²C 锁用 1 号，
+  使用者是优先级 2/3/4 的三个采样任务。否则 `OSMutexPend()` 交出锁却返回
+  `OS_ERR_PIP_LOWER`，只在 `err == OS_ERR_NONE` 时才 `OSMutexPost()` 会导致锁泄漏与自锁死。
+  `app/sampler.c` 开头有编译期检查。
 - **对象的创建顺序固定**：`OSInit()`（`PRE_KERNEL_1` 级，优先级 5，在节拍启动之前）→
   创建互斥量与事件、`OSTaskCreate()`（`APPLICATION` 级）→ `OSStart()`。`OSMutexCreate()` 早于 `OSInit()` 会失败，OS 不会启动（这正是 App 的互斥量注册在
   `POST_KERNEL` 级别的原因）。

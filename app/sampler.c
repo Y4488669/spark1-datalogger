@@ -42,22 +42,18 @@
 
 /* ------------------------------------------------------------------ 编译期检查 */
 /* 互斥量的 PIP 必须比所有使用者都高（数值更小），且不能与任务优先级重复 */
-#if (I2C_MUTEX_PRIO >= SAMPLE_FAST_TASK_PRIO) || (I2C_MUTEX_PRIO >= SAMPLE_MED_TASK_PRIO)
-#error "I2C_MUTEX_PRIO 必须小于两个采样任务的优先级，否则 OSMutexPend 返回 OS_ERR_PIP_LOWER 会泄漏锁"
+/* I²C 互斥量只有三个采样任务使用，PIP 必须比它们都高（数值更小）。
+ * 否则 OSMutexPend() 返回 OS_ERR_PIP_LOWER，而调用处只在 err == OS_ERR_NONE
+ * 时才 OSMutexPost()，锁就泄漏、最后自锁死。 */
+#if (I2C_MUTEX_PRIO >= SAMPLE_FAST_TASK_PRIO) || (I2C_MUTEX_PRIO >= SAMPLE_MED_TASK_PRIO) || \
+    (I2C_MUTEX_PRIO >= SAMPLE_SLOW_TASK_PRIO)
+#error "I2C_MUTEX_PRIO 必须小于三个采样任务的优先级，否则 OSMutexPend 返回 OS_ERR_PIP_LOWER 会泄漏锁"
 #endif
 #if (I2C_MUTEX_PRIO == SAMPLE_FAST_TASK_PRIO) || (I2C_MUTEX_PRIO == SAMPLE_MED_TASK_PRIO) || \
-    (I2C_MUTEX_PRIO == SAMPLE_SLOW_TASK_PRIO) || (I2C_MUTEX_PRIO == LED_TASK_PRIO) ||        \
-    (I2C_MUTEX_PRIO == KEY_TASK_PRIO) || (I2C_MUTEX_PRIO == SAMPLE_OUT_TASK_PRIO) ||         \
-    (I2C_MUTEX_PRIO == CTRL_MUTEX_PRIO)
-#error "I2C_MUTEX_PRIO 与某个任务或另一个互斥量的优先级重复了"
-#endif
-#if (CTRL_MUTEX_PRIO >= LED_TASK_PRIO) || (CTRL_MUTEX_PRIO >= KEY_TASK_PRIO)
-#error "CTRL_MUTEX_PRIO 必须小于 LED 与按键任务的优先级"
-#endif
-#if (CTRL_MUTEX_PRIO == LED_TASK_PRIO) || (CTRL_MUTEX_PRIO == KEY_TASK_PRIO) || \
-    (CTRL_MUTEX_PRIO == SAMPLE_FAST_TASK_PRIO) || (CTRL_MUTEX_PRIO == SAMPLE_MED_TASK_PRIO) || \
-    (CTRL_MUTEX_PRIO == SAMPLE_SLOW_TASK_PRIO) || (CTRL_MUTEX_PRIO == SAMPLE_OUT_TASK_PRIO)
-#error "CTRL_MUTEX_PRIO 与某个任务的优先级重复了"
+    (I2C_MUTEX_PRIO == SAMPLE_SLOW_TASK_PRIO) || (I2C_MUTEX_PRIO == UI_TASK_PRIO) ||        \
+    (I2C_MUTEX_PRIO == KEY_TASK_PRIO) || (I2C_MUTEX_PRIO == SAMPLE_OUT_TASK_PRIO) ||        \
+    (I2C_MUTEX_PRIO == LOG_TASK_PRIO)
+#error "I2C_MUTEX_PRIO 与某个任务的优先级重复了"
 #endif
 
 /* ------------------------------------------------------------------ 统计量 */

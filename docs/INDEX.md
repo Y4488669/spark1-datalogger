@@ -2,7 +2,8 @@
 
 | 什么时候读 | 正文 |
 |---|---|
-| 确认目标、边界、约束与整体设计 | [项目概述](overview.md) |
+| 第一次接手：整体框架、启动顺序、任务与数据通路 | [项目说明书](manual.md) |
+| 确认目标、边界、约束与设计原则 | [项目概述](overview.md) |
 | 查 LED/按键/框架的需求条目 | [需求](requirements/uos-led-demo.md) |
 | 查数据记录仪的需求与验收 | [数据记录仪需求](requirements/datalogger.md) |
 | 准备修改代码、验证和交接 | [开发规范](standards/development.md) |

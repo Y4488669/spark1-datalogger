@@ -1,11 +1,14 @@
-# 星火一号 uC/OS-II LED 与按键演示
+# 星火一号 uC/OS-II 三传感器数据记录仪
 
-把野火 **STM32F103（Cortex-M3）** 的 uC/OS-II 单任务 LED 例程，移植到
-**星火一号 STM32F407ZGTx（Cortex-M4）**，构建系统用 **CMake + Ninja + arm-none-eabi-gcc**，
-并扩展为两个任务加互斥量：LED 效果任务与按键任务。
+星火一号（STM32F407ZGTx）上的 uC/OS-II 固件：板载三颗 I²C 传感器持续采样
+（ICM-20608 加速度/陀螺 200 Hz、AP3216C 光照/接近 10 Hz、AHT21 温湿度 1 Hz），
+结果同时去三个地方——四页实时界面、115200 串口采集卡、板载 W25Q64 掉电安全日志。
 
-效果：默认红(PF12) → 蓝(PF11) → 红蓝同亮 → 全灭，各 500ms 循环；
-四个板载按键切换模式、调节速度、暂停/继续。
+- **整机说明**（分层、启动顺序、任务、数据通路、内存、验证矩阵、要改功能动哪几处）：
+  [项目说明书](docs/manual.md)
+- 起点是野火 STM32F103（Cortex-M3）的 uC/OS-II 单任务 LED 例程，移植到 Cortex-M4F
+  后一路演进；LED 演示那一版已随项目收尾删除，git 历史里可查
+- 构建系统：**CMake + Ninja + arm-none-eabi-gcc**
 
 - 当前知识：[知识入口](docs/INDEX.md)
 - 开发与接续：[开发入口](dev/INDEX.md)
@@ -52,7 +55,9 @@
 cmake --preset Debug
 cmake --build --preset Debug
 cmake --build --preset flash        # 用 ST-Link 烧写
-./tools/verify.sh                   # 运行时自检，需要板子已连接
+./tools/verify.sh build/Debug/spark1_datalogger.elf   # 运行时自检，需要板子已连接
+python3 tools/dl_acquire.py --seconds 10           # 串口收实时流
+python3 tools/log_dump.py --seconds 45             # 取板载 Flash 里的日志
 ```
 
 成功时 `build/Debug/spark1_datalogger.hex` 存在，`verify.sh` 最后打印
@@ -76,17 +81,16 @@ AGENTS.md                  Agent 约束与任务路由
 docs/                      当前知识：需求、设计、规范、指南、决策记录
 dev/                       路线图与待处理项
 scripts/wiki/              ProjectWiki 提供的文档检查工具（勿改）
-app/                       应用层：任务、入口、中断、配置头
-board/                     这块板子：时钟、按键、设备实例表、HAL 配置
-core/                      基础设施：初始化引擎（SYS_INIT、级别、排序）
-device/                    设备框架（device/init）+ gpio/led 子系统
-uCOS-II/Source/            内核，保持原样
-uCOS-II/Ports/             移植层：os_cpu_a.S 等
+app/                       应用层：采样任务、四页界面、协议、日志、FFT、入口
+board/                     这块板子：时钟、节拍、按键、设备实例表、串口、LCD 总线
+core/                      基础设施：初始化引擎（SYS_INIT、级别、排序）、CRC32
+device/                    设备框架 + gpio/led/i2c/spi/sensor/display/flash 驱动
+uCOS-II/Source/            内核，保持原样（Micrium）
+uCOS-II/Ports/             移植层：os_cpu_a.S、含 FPU 上下文保存
 vendor/stm32/              ST 的 CMSIS + HAL 包（第三方，不改）
-tests/bringup_led/       对照固件：纯 HAL 点灯，排查用
-cmake/  CMakeLists.txt     构建
+cmake/  CMakeLists.txt     构建（产物一个：spark1_datalogger）
 .clangd                    编辑器（clangd）用的编译数据库位置
-tools/verify.sh            运行时自检
+tools/                     上位机脚本与验证脚本
 ```
 
 文档系统由 [ProjectWiki](https://github.com/TIIEHenry/ProjectWiki) 提供。
