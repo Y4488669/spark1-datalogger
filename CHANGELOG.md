@@ -6,14 +6,11 @@
 
 ### 项目说明书
 
-- 新增 [docs/manual.md](docs/manual.md)：整机分层、启动顺序（含实际注册表）、
-  九个任务的优先级/栈/周期、数据通路、内存地图、六个关键机制、串口协议、
-  验证矩阵、能力边界、"要改功能动哪几处"。README 首屏与知识入口都指向它。
-- README 与 `docs/overview.md` 里描述 LED 演示的段落改成当前主固件；
-  overview 的任务表改为指向说明书（避免两处维护）。
-- 清掉随 LED 演示一起失效的配置：`app_cfg.h` 的 `LED_TASK_PRIO`、`LED_TASK_STK_SIZE`、
-  `CTRL_MUTEX_PRIO` 都没有使用方了，`app/sampler.c` 开头的编译期检查同步收窄到
-  I²C 互斥量（1 号）对三个采样任务（2/3/4）。
+- 新增 [docs/manual.md](docs/manual.md)：整机分层、启动顺序、任务表、数据通路、
+  内存地图、关键机制、串口协议、验证矩阵、能力边界、要改功能动哪几处（含四张图）。
+- README 与 `docs/overview.md` 描述 LED 演示的段落改成当前主固件；overview 的任务表
+  改为指向说明书。
+- 清掉失效配置：`LED_TASK_PRIO`、`LED_TASK_STK_SIZE`、`CTRL_MUTEX_PRIO` 已无使用方。
 
 ### 采集卡帧协议
 
