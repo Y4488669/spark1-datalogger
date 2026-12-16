@@ -1,0 +1,81 @@
+本仓库包含三部分不同许可的代码。每一部分只适用它自己的条款。
+
+================================================================================
+1. 本工程代码与文档 —— MIT License
+================================================================================
+
+适用于：app/、board/、core/、device/、tools/、docs/、dev/、cmake/、
+CMakeLists.txt、CMakePresets.json、STM32F407ZGTx_FLASH.ld、README.md、
+AGENTS.md、CHANGELOG.md、.agents/ 与本仓库自己写的其他文件。
+
+Copyright (c) 2026 Y4488669
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+================================================================================
+2. uC/OS-II 内核 —— Micrium，不适用上面的 MIT
+================================================================================
+
+uCOS-II/Source/ 是 Micrium 的 uC/OS-II V2.91 源码，文件头写有：
+
+    (c) Copyright 1992-2009, Micrium, Weston, FL
+    All Rights Reserved
+
+uCOS-II/Ports/ 是在其公开的移植范例基础上改写到 Cortex-M4F 的移植层
+（保存 FPU 上下文等），同样以 Micrium 的条款为前提。
+
+这部分**不在本仓库的 MIT 许可范围内**。作者无权把它重新授权为 MIT；
+在本仓库保留它，是为了让这套学习用的移植与移植层源码放在一起、能复现
+野火 STM32F103 例程到本工程的改动。拿去商用或再分发 uC/OS-II 源码，
+需要向 Micrium（现 Silicon Labs）取得授权。
+
+================================================================================
+3. STM32 HAL / CMSIS —— BSD-3-Clause
+================================================================================
+
+vendor/stm32/ 下的 STMicroelectronics 的 STM32F4xx HAL Driver 与 CMSIS，
+按 BSD-3-Clause 许可提供：
+
+    Copyright (c) 2017 STMicroelectronics. All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are met:
+
+    1. Redistributions of source code must retain the above copyright notice,
+       this list of conditions and the following disclaimer.
+    2. Redistributions in binary form must reproduce the above copyright
+       notice, this list of conditions and the following disclaimer in the
+       documentation and/or other materials provided with the distribution.
+    3. Neither the name of the copyright holder nor the names of its
+       contributors may be used to endorse or promote products derived from
+       this software without specific prior written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+    AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+    IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+    ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+    LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+    CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+    SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+    INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+    CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+    ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+    POSSIBILITY OF SUCH DAMAGE.
+
+具体以 vendor/stm32/ 下各文件自带的版权头为准。

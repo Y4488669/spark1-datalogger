@@ -99,6 +99,10 @@ tools/                     上位机脚本与验证脚本
 
 ## 许可
 
-- uC/OS-II 内核：Micrium（原例程自带，仅学习使用）
-- ST HAL / CMSIS：BSD-3-Clause
-- 板级与应用代码：本工程
+分三部分，全文见 [LICENSE](LICENSE)：
+
+| 范围 | 许可 |
+|---|---|
+| `app/` `board/` `core/` `device/` `tools/` `docs/` 与构建脚本（本工程自己写的） | MIT |
+| `uCOS-II/Source/`（Micrium uC/OS-II V2.91） | Micrium，All Rights Reserved —— **不在 MIT 内**，随野火例程带入，仅供学习，商用/再分发需向 Micrium 授权 |
+| `vendor/stm32/`（ST HAL + CMSIS） | BSD-3-Clause |
