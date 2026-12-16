@@ -7,7 +7,7 @@
 使用者是这块板子的作者本人：要一块不依赖电脑就能工作的三传感器记录仪，
 同时也是把 Zephyr 的工程做法搬到 uC/OS-II 上的练习。
 
-参考实现是 `/home/y/桌面/zephyr/apps/spark1_datalogger`（2959 行 C），
+参考实现是同一作者的 Zephyr 应用 `spark1_datalogger`（2959 行 C），
 以及同一 workspace 里已验证过的 `spark1_periph`、`spark1_sensors`、`spark1_storage`、`spark1_lcd`。
 Zephyr 侧的实测数据（采样间隔、写盘耗时、丢帧率）直接作为本项目的验收基准。
 

@@ -123,7 +123,7 @@ callee-saved 寄存器，否则任务间的浮点值会互相污染。理由与�
 证据：[静态检查](../../tools/check-static.sh)（构建期）与
 真板实测：浮点自检固件 `g_fpu_fail=0`、`g_fpu_pass=1`，两任务在 `OSTimeDly`
 之间反复校验 float 状态 103003/103027 轮仍 0 失败（当时用的自检固件已随项目收尾删除）。
-真板实测 2026-11-30，星火一号，ST-Link `066AFF3035`：烧 `fpu_context` 后 `g_fpu_fail = 0`、
+真板实测 2026-11-30，星火一号：烧 `fpu_context` 后 `g_fpu_fail = 0`、
 `g_fpu_pass = 1`，两个任务分别跑 8013 / 8031 轮，静置 8 秒后到 103003 / 103027 轮仍为 0 失败；
 两个任务校验和为 `2126512128` 与 `393216`，互不相同。烧回主固件后 `tools/verify.sh` 全过
 （`OSRunning=1`、`OSTaskCtr=9`、LED 四种状态循环、设备 `initialized=1`），
